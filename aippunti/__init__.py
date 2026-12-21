@@ -1,0 +1,1 @@
+"""AIppunti component package."""

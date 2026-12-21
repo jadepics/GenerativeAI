@@ -1,0 +1,12 @@
+{
+  "provider": "groq",
+  "notes_models": [
+    "openai/gpt-oss-120b",
+    "openai/gpt-oss-20b"
+  ],
+  "stt_models": [
+    "whisper-large-v3-turbo",
+    "whisper-large-v3"
+  ],
+  "max_audio_mb_free": 25
+}

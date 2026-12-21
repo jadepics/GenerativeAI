@@ -1,0 +1,17 @@
+# Chiavi e configurazioni private
+.env
+.env.*
+!.env.example
+# ambienti virtuali
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+# artefatti, log e registrazioni locali
+**/results/
+**/materials/*
+!**/materials/README.md
+*.log
+.DS_Store
+!**/materials/lezione_demo.pdf

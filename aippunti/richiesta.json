@@ -1,0 +1,7 @@
+{
+  "message": "Genera appunti universitari completi, con titoli, definizioni ed esempi quando presenti nelle fonti.",
+  "attachments": [
+    "materials/lezione_demo.pdf"
+  ],
+  "output_dir": "results"
+}
