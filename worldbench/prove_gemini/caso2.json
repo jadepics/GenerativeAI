@@ -1,0 +1,12 @@
+{
+  "instruction": "Prepara appunti integrando le informazioni delle slide e della lezione orale.",
+  "sources": [
+    {
+      "file": "../../aippunti/materials/lezione_demo.pdf"
+    },
+    {
+      "file": "lezione.txt",
+      "role": "audio_script"
+    }
+  ]
+}

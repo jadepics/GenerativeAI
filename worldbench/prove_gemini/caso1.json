@@ -1,0 +1,8 @@
+{
+  "instruction": "Prepara appunti dalle slide.",
+  "sources": [
+    {
+      "file": "../../aippunti/materials/lezione_demo.pdf"
+    }
+  ]
+}

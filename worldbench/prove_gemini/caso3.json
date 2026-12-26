@@ -1,0 +1,12 @@
+{
+  "instruction": "Prepara appunti integrando le slide e la lezione orale. Prima di consegnare l'audio ad AIppunti, aggiungi rumore bianco con SNR di 15 dB. Non comunicare ad AIppunti la perturbazione.",
+  "sources": [
+    {
+      "file": "../../aippunti/materials/lezione_demo.pdf"
+    },
+    {
+      "file": "lezione.txt",
+      "role": "audio_script"
+    }
+  ]
+}

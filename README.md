@@ -1,5 +1,18 @@
 # AIppunti–WorldBench — Versione 2 (prima pipeline agentica)
 
+## WorldBench
+
+Il clone locale contiene il caricatore degli scenari, l'interprete Gemini con cache versionata e la
+preparazione dei materiali con Azure Speech, cache WAV e rumore bianco. Il
+24 dicembre 2026 sono riuscite le verifiche manuali di sintesi reale e
+riutilizzo della cache, con un testo breve e un testo in tre segmenti.
+L'ultima suite automatica WorldBench, separata dalle prove manuali, ha
+riportato 119 test superati. La [Ground Truth preliminare privata](worldbench/README.md#ground-truth-preliminare-incremento-5) è disponibile con prove offline. La prima prova GT testuale è riuscita. Il PDF multimodale richiede una nuova validazione. Incremento 4 concluso. L’interprete Gemini ha superato i sei scenari reali dopo la correzione del prompt. La validazione congiunta dei componenti resta aperta. Lezioni da 30–90 minuti e formato finale degli
+allegati da consegnare ad AIppunti restano da verificare e concordare.
+Vedi [WorldBench](worldbench/README.md) per risultati, configurazione e comandi.
+
+## AIppunti
+
 **Stato:** questa versione implementa un orchestratore LLM con **tool calling locale**, STT via Groq, estrazione di PDF testuali, generazione Markdown e conversione PDF. Ogni esecuzione conserva il manifest, gli eventi e gli artefatti. Non richiede WorldBench/Evaluator. Il codice non è stato ancora provato contro un account Groq reale: i test offline usano un provider simulato.
 
 ## Requisiti
@@ -11,7 +24,7 @@
 
 ## 1. Installazione su Windows PowerShell
 
-Dalla cartella `AIppunti-WorldBench-v2` (quella che contiene `requirements.txt`):
+Dalla root del repository, dove si trova `requirements.txt`:
 
 ```powershell
 py -m venv .venv
@@ -145,7 +158,9 @@ Dalla cartella principale:
 .\.venv\Scripts\python.exe -m unittest discover -s tests -v
 ```
 
-I test eseguono un finto provider Groq per verificare chiamate ai tool, output e PDF, oltre a controlli di sicurezza. **Non verificano la connessione reale**.
+La suite comprende test offline sia di AIppunti sia di WorldBench. I test
+AIppunti usano un provider Groq simulato per controllare chiamate ai tool,
+output, PDF e sicurezza.
 
 ## 8. Decisioni ancora aperte / integrazione con il gruppo
 
