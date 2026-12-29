@@ -1,0 +1,11 @@
+{
+  "run_id": "run_stt_demo",
+  "status": "partial",
+  "artifacts": [
+    {
+      "type": "raw_transcription",
+      "path": "artifacts/stt_001.json",
+      "source_id": "audio_demo"
+    }
+  ]
+}

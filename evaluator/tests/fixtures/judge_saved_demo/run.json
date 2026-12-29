@@ -1,0 +1,11 @@
+{
+  "artifacts": [
+    {
+      "type": "structured_notes",
+      "path": "notes.md"
+    }
+  ],
+  "status": "completed",
+  "synthetic": true,
+  "run_id": "fixture_judge_holdout_v2_pressione"
+}

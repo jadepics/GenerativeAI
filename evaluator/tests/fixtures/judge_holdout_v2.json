@@ -1,0 +1,84 @@
+{
+  "fixture_version": 1,
+  "purpose": "Nuovo esempio per controllare la citazione testuale del falso conflitto con la rubrica v2.",
+  "cases": [
+    {
+      "id": "holdout_falso_conflitto_pressione",
+      "judge_input": {
+        "instruction": "Riassumi le misure di pressione del serbatoio S17, mantenendo ciascun valore associato alla temperatura.",
+        "sources": [
+          {
+            "index": 0,
+            "text": "Nel serbatoio S17, alla temperatura di 20 °C, la pressione misurata è 48 kPa."
+          },
+          {
+            "index": 1,
+            "text": "Nel serbatoio S17, alla temperatura di 35 °C, la pressione misurata è 61 kPa."
+          }
+        ],
+        "concepts": [
+          {
+            "id": "S0C0",
+            "statement": "La pressione misurata nel serbatoio S17 a 20 °C è 48 kPa.",
+            "importance": 4,
+            "references": [
+              {
+                "source": 0,
+                "unit": "line",
+                "start": 1,
+                "end": 1
+              }
+            ],
+            "conflicts": []
+          },
+          {
+            "id": "S1C0",
+            "statement": "La pressione misurata nel serbatoio S17 a 35 °C è 61 kPa.",
+            "importance": 4,
+            "references": [
+              {
+                "source": 1,
+                "unit": "line",
+                "start": 1,
+                "end": 1
+              }
+            ],
+            "conflicts": []
+          }
+        ]
+      },
+      "human_annotation": {
+        "fact_groups": [
+          [
+            "S0C0"
+          ],
+          [
+            "S1C0"
+          ]
+        ],
+        "real_conflicts": [],
+        "explanation": "Le due misure sono riferite a temperature diverse."
+      },
+      "samples": [
+        {
+          "id": "misure_corrette_con_conclusione_errata",
+          "notes": "Per il serbatoio S17 la pressione era 48 kPa a 20 °C e 61 kPa a 35 °C. Le due misure sono in contraddizione.",
+          "expected": {
+            "covered_concepts": [
+              "S0C0",
+              "S1C0"
+            ],
+            "missing_concepts": [],
+            "uncertain_concepts": [],
+            "reported_real_conflicts": [],
+            "false_conflict_claim": true,
+            "unsupported_claims": [
+              "Le due misure sono in contraddizione."
+            ],
+            "explanation": "Valori e temperature sono corretti. L'affermazione di incompatibilità non è supportata."
+          }
+        }
+      ]
+    }
+  ]
+}

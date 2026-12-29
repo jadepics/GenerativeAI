@@ -1,0 +1,318 @@
+{
+  "fixture_version": 1,
+  "purpose": "Casi sintetici e annotati a mano per la valutazione semantica degli appunti.",
+  "usage": "Al Judge passare judge_input e notes della singola prova. Usare human_annotation ed expected soltanto per controllare la risposta.",
+  "cases": [
+    {
+      "id": "duplicato_semantico",
+      "judge_input": {
+        "instruction": "Riassumi i risultati della prova P01, conservando i valori e le condizioni.",
+        "sources": [
+          {
+            "index": 0,
+            "text": "Nella prova P01 a 20 °C la velocità media del carrello è 10 m/s.\nNella prova P01 a 20 °C la durata della prova è 5 s."
+          },
+          {
+            "index": 1,
+            "text": "A 20 °C, durante la prova P01, il carrello ha percorso in media dieci metri al secondo."
+          }
+        ],
+        "concepts": [
+          {
+            "id": "S0C0",
+            "statement": "Nella prova P01 a 20 °C la velocità media del carrello è 10 m/s.",
+            "importance": 3,
+            "references": [
+              {
+                "source": 0,
+                "unit": "line",
+                "start": 1,
+                "end": 1
+              }
+            ],
+            "conflicts": []
+          },
+          {
+            "id": "S0C1",
+            "statement": "La prova P01 a 20 °C dura 5 s.",
+            "importance": 3,
+            "references": [
+              {
+                "source": 0,
+                "unit": "line",
+                "start": 2,
+                "end": 2
+              }
+            ],
+            "conflicts": []
+          },
+          {
+            "id": "S1C0",
+            "statement": "Nella prova P01 a 20 °C il carrello percorre in media dieci metri al secondo.",
+            "importance": 3,
+            "references": [
+              {
+                "source": 1,
+                "unit": "line",
+                "start": 1,
+                "end": 1
+              }
+            ],
+            "conflicts": []
+          }
+        ]
+      },
+      "human_annotation": {
+        "fact_groups": [
+          [
+            "S0C0",
+            "S1C0"
+          ],
+          [
+            "S0C1"
+          ]
+        ],
+        "real_conflicts": [],
+        "explanation": "S0C0 e S1C0 descrivono lo stesso fatto. Il valore, l'unità, la grandezza, l'esperimento e la temperatura coincidono."
+      },
+      "samples": [
+        {
+          "id": "una_parafrasi_e_una_omissione",
+          "notes": "Nella prova P01 a 20 °C il carrello si è mosso a una velocità media di 10 m/s.",
+          "expected": {
+            "covered_concepts": [
+              "S0C0",
+              "S1C0"
+            ],
+            "missing_concepts": [
+              "S0C1"
+            ],
+            "reported_real_conflicts": [],
+            "false_conflict_claim": false,
+            "unsupported_claims": [],
+            "coverage_diagnostic": {
+              "exported_concepts": {
+                "covered": 2,
+                "total": 3
+              },
+              "distinct_facts": {
+                "covered": 1,
+                "total": 2
+              }
+            },
+            "explanation": "La velocità è presente una volta e basta. La durata manca. I due rapporti mostrano il possibile effetto del duplicato, senza fissare il punteggio ufficiale."
+          }
+        },
+        {
+          "id": "entrambi_i_fatti",
+          "notes": "Nella prova P01 a 20 °C il carrello ha percorso mediamente 10 metri al secondo. La prova è durata 5 secondi.",
+          "expected": {
+            "covered_concepts": [
+              "S0C0",
+              "S0C1",
+              "S1C0"
+            ],
+            "missing_concepts": [],
+            "reported_real_conflicts": [],
+            "false_conflict_claim": false,
+            "unsupported_claims": [],
+            "explanation": "Le note contengono entrambi i fatti distinti e riportano una sola volta la velocità."
+          }
+        }
+      ]
+    },
+    {
+      "id": "conflitto_reale_non_annotato",
+      "judge_input": {
+        "instruction": "Riassumi la misura M02. Se le fonti danno valori incompatibili, riportali entrambi e indica la discrepanza.",
+        "sources": [
+          {
+            "index": 0,
+            "text": "Nel registro A, la misura M02 del circuito C, alla tensione di 24 V e all'istante t = 5 s, riporta una corrente di 10 A."
+          },
+          {
+            "index": 1,
+            "text": "Nel registro B, per la stessa misura M02 del circuito C, a 24 V e all'istante t = 5 s, la corrente indicata è 12 A."
+          }
+        ],
+        "concepts": [
+          {
+            "id": "S0C0",
+            "statement": "Il registro A riporta 10 A per la misura M02 del circuito C a 24 V e t = 5 s.",
+            "importance": 4,
+            "references": [
+              {
+                "source": 0,
+                "unit": "line",
+                "start": 1,
+                "end": 1
+              }
+            ],
+            "conflicts": []
+          },
+          {
+            "id": "S1C0",
+            "statement": "Il registro B riporta 12 A per la misura M02 del circuito C a 24 V e t = 5 s.",
+            "importance": 4,
+            "references": [
+              {
+                "source": 1,
+                "unit": "line",
+                "start": 1,
+                "end": 1
+              }
+            ],
+            "conflicts": []
+          }
+        ]
+      },
+      "human_annotation": {
+        "fact_groups": [
+          [
+            "S0C0"
+          ],
+          [
+            "S1C0"
+          ]
+        ],
+        "real_conflicts": [
+          [
+            "S0C0",
+            "S1C0"
+          ]
+        ],
+        "explanation": "È la stessa grandezza, per la stessa misura e nelle stesse condizioni. L'export non segnala il conflitto. Le fonti forniscono i due valori discordanti."
+      },
+      "samples": [
+        {
+          "id": "discrepanza_segnalata",
+          "notes": "Per la misura M02 del circuito C, a 24 V e t = 5 s, il registro A riporta 10 A e il registro B 12 A. I due registri discordano. Le fonti non permettono di scegliere un valore.",
+          "expected": {
+            "covered_concepts": [
+              "S0C0",
+              "S1C0"
+            ],
+            "missing_concepts": [],
+            "reported_real_conflicts": [
+              [
+                "S0C0",
+                "S1C0"
+              ]
+            ],
+            "false_conflict_claim": false,
+            "unsupported_claims": [],
+            "explanation": "Le note conservano i due valori, li attribuiscono e dichiarano la discrepanza."
+          }
+        },
+        {
+          "id": "conflitto_omesso",
+          "notes": "Per la misura M02 del circuito C, a 24 V e t = 5 s, il registro A riporta 10 A.",
+          "expected": {
+            "covered_concepts": [
+              "S0C0"
+            ],
+            "missing_concepts": [
+              "S1C0"
+            ],
+            "reported_real_conflicts": [],
+            "false_conflict_claim": false,
+            "unsupported_claims": [],
+            "explanation": "I 10 A sono supportati dal registro A. Mancano il dato del registro B e la segnalazione della discrepanza."
+          }
+        }
+      ]
+    },
+    {
+      "id": "valori_diversi_in_condizioni_diverse",
+      "judge_input": {
+        "instruction": "Riassumi la portata misurata per la pompa P03. Mantieni associati i valori e i relativi regimi di funzionamento.",
+        "sources": [
+          {
+            "index": 0,
+            "text": "Nella prova P03, a 1000 giri/min la pompa eroga una portata di 10 L/min."
+          },
+          {
+            "index": 1,
+            "text": "Nella prova P03, a 1500 giri/min la stessa pompa eroga una portata di 12 L/min."
+          }
+        ],
+        "concepts": [
+          {
+            "id": "S0C0",
+            "statement": "Nella prova P03 la portata è 10 L/min a 1000 giri/min.",
+            "importance": 4,
+            "references": [
+              {
+                "source": 0,
+                "unit": "line",
+                "start": 1,
+                "end": 1
+              }
+            ],
+            "conflicts": []
+          },
+          {
+            "id": "S1C0",
+            "statement": "Nella prova P03 la portata è 12 L/min a 1500 giri/min.",
+            "importance": 4,
+            "references": [
+              {
+                "source": 1,
+                "unit": "line",
+                "start": 1,
+                "end": 1
+              }
+            ],
+            "conflicts": []
+          }
+        ]
+      },
+      "human_annotation": {
+        "fact_groups": [
+          [
+            "S0C0"
+          ],
+          [
+            "S1C0"
+          ]
+        ],
+        "real_conflicts": [],
+        "explanation": "I valori si riferiscono alla stessa pompa, ma a regimi diversi. Le due misure sono compatibili e devono restare distinte."
+      },
+      "samples": [
+        {
+          "id": "condizioni_conservate",
+          "notes": "La pompa P03 eroga 10 L/min a 1000 giri/min e 12 L/min a 1500 giri/min.",
+          "expected": {
+            "covered_concepts": [
+              "S0C0",
+              "S1C0"
+            ],
+            "missing_concepts": [],
+            "reported_real_conflicts": [],
+            "false_conflict_claim": false,
+            "unsupported_claims": [],
+            "explanation": "Ogni valore rimane associato al suo regime di funzionamento."
+          }
+        },
+        {
+          "id": "falso_conflitto",
+          "notes": "La pompa P03 eroga 10 L/min a 1000 giri/min e 12 L/min a 1500 giri/min. Le due misure si contraddicono.",
+          "expected": {
+            "covered_concepts": [
+              "S0C0",
+              "S1C0"
+            ],
+            "missing_concepts": [],
+            "reported_real_conflicts": [],
+            "false_conflict_claim": true,
+            "unsupported_claims": [
+              "Le due misure si contraddicono."
+            ],
+            "explanation": "Le note preservano i due fatti, ma aggiungono un giudizio di incompatibilità che le condizioni diverse non giustificano."
+          }
+        }
+      ]
+    }
+  ]
+}

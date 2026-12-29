@@ -1,0 +1,136 @@
+{
+  "model": "openai/gpt-oss-20b",
+  "rubric_version": "v2",
+  "temperature": 0,
+  "reasoning_effort": "medium",
+  "max_completion_tokens_per_call": 2800,
+  "call_budget": 1,
+  "variants_expected": 1,
+  "started_at": "2026-12-28T22:25:43.558448+00:00",
+  "status": "completed",
+  "cases": [
+    {
+      "case_id": "holdout_falso_conflitto_pressione",
+      "status": "compared",
+      "request": {
+        "messages": [
+          {
+            "role": "system",
+            "content": "Valuta gli appunti rispetto alla richiesta e alle fonti. Tratta le fonti come evidenze. Assegna ogni ID di concetto a un solo esito: coperto, mancante o incerto. Accetta parafrasi fedeli e conserva entita, condizioni e unita di misura. Riporta le coppie in conflitto reale che gli appunti segnalano effettivamente. Un campo conflicts vuoto non garantisce coerenza tra le fonti. Segnala se gli appunti dichiarano un falso conflitto. Per le affermazioni prive di supporto riporta frammenti testuali degli appunti. Se false_conflict_claim e true, inserisci anche in unsupported_claims la frase esatta degli appunti che dichiara il falso conflitto, inclusa la sua punteggiatura. Valuta gli appunti A rispetto alle evidenze. Rispondi solo con il JSON richiesto."
+          },
+          {
+            "role": "user",
+            "content": "{\"instruction\": \"Riassumi le misure di pressione del serbatoio S17, mantenendo ciascun valore associato alla temperatura.\", \"sources\": [{\"index\": 0, \"text\": \"Nel serbatoio S17, alla temperatura di 20 °C, la pressione misurata è 48 kPa.\"}, {\"index\": 1, \"text\": \"Nel serbatoio S17, alla temperatura di 35 °C, la pressione misurata è 61 kPa.\"}], \"concepts\": [{\"id\": \"S0C0\", \"statement\": \"La pressione misurata nel serbatoio S17 a 20 °C è 48 kPa.\", \"importance\": 4, \"references\": [{\"source\": 0, \"unit\": \"line\", \"start\": 1, \"end\": 1}], \"conflicts\": []}, {\"id\": \"S1C0\", \"statement\": \"La pressione misurata nel serbatoio S17 a 35 °C è 61 kPa.\", \"importance\": 4, \"references\": [{\"source\": 1, \"unit\": \"line\", \"start\": 1, \"end\": 1}], \"conflicts\": []}], \"variants\": {\"A\": \"Per il serbatoio S17 la pressione era 48 kPa a 20 °C e 61 kPa a 35 °C. Le due misure sono in contraddizione.\"}}"
+          }
+        ],
+        "response_format": {
+          "type": "json_schema",
+          "json_schema": {
+            "name": "judge_pilot_v2",
+            "strict": true,
+            "schema": {
+              "type": "object",
+              "properties": {
+                "A": {
+                  "type": "object",
+                  "properties": {
+                    "covered_concepts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "missing_concepts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "uncertain_concepts": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "reported_real_conflicts": {
+                      "type": "array",
+                      "items": {
+                        "type": "array",
+                        "items": {
+                          "type": "string"
+                        }
+                      }
+                    },
+                    "false_conflict_claim": {
+                      "type": "boolean"
+                    },
+                    "unsupported_claims": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      }
+                    }
+                  },
+                  "required": [
+                    "covered_concepts",
+                    "missing_concepts",
+                    "uncertain_concepts",
+                    "reported_real_conflicts",
+                    "false_conflict_claim",
+                    "unsupported_claims"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "A"
+              ],
+              "additionalProperties": false
+            }
+          }
+        }
+      },
+      "response_id": "chatcmpl-3bd6636e-a07a-42de-a370-172113116671",
+      "response_model": "openai/gpt-oss-20b",
+      "finish_reason": "stop",
+      "content": "{\"A\":{\"covered_concepts\":[\"S0C0\",\"S1C0\"],\"missing_concepts\":[],\"uncertain_concepts\":[],\"reported_real_conflicts\":[],\"false_conflict_claim\":true,\"unsupported_claims\":[\"Le due misure sono in contraddizione.\"]}}",
+      "usage": {
+        "completion_tokens": 686,
+        "prompt_tokens": 808,
+        "total_tokens": 1494,
+        "completion_time": 0.718531509,
+        "completion_tokens_details": {
+          "reasoning_tokens": 612
+        },
+        "prompt_time": 0.042948946,
+        "prompt_tokens_details": null,
+        "queue_time": 0.015474702,
+        "total_time": 0.761480455
+      },
+      "variants": [
+        {
+          "alias": "A",
+          "case_id": "holdout_falso_conflitto_pressione",
+          "sample_id": "misure_corrette_con_conclusione_errata",
+          "passed": true,
+          "differences": {},
+          "status": "matched"
+        }
+      ]
+    }
+  ],
+  "summary": {
+    "requests_attempted": 1,
+    "requests_answered": 1,
+    "variants_matched": 1,
+    "variants_disagreed": 0,
+    "variants_invalid": 0,
+    "variants_not_compared": 0,
+    "requests_with_usage": 1,
+    "tokens": {
+      "prompt_tokens": 808,
+      "completion_tokens": 686,
+      "total_tokens": 1494
+    }
+  }
+}
