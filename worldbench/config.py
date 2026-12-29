@@ -60,8 +60,11 @@ class Settings:
     data_root: Path = BASE_DIR / "results"
     monthly_limit: int = 450_000
     noise_seed: int = 42
+    gt_output_tokens: int = 8192
 
     def __post_init__(self):
+        if type(self.gt_output_tokens) is not int or not 1 <= self.gt_output_tokens <= 65536:
+            raise ValueError("Limite output GT fuori intervallo")
         if type(self.monthly_limit) is not int or not 0 <= self.monthly_limit <= 500_000:
             raise ValueError("WORLDBENCH_TTS_MONTHLY_LIMIT deve essere tra 0 e 500000")
         if type(self.noise_seed) is not int:
@@ -109,6 +112,7 @@ def load_settings(env_file: Path | None = None) -> Settings:
     if confirmed not in ("true", "false"):
         raise ValueError("WORLDBENCH_GEMINI_FREE_CONFIRMED: usare true o false")
     return Settings(
+        gt_output_tokens=integer("WORLDBENCH_GT_OUTPUT_TOKENS", 8192),
         gemini_key=get("GEMINI_API_KEY", ""),
         free_tier_confirmed=confirmed == "true",
         gemini=GeminiConfig(

@@ -363,7 +363,9 @@ Il WAV interno a 16 kHz occupa circa 57,6 MB in 30 minuti e 172,8 MB in
 locale AIppunti. Formato di consegna, compressione o segmentazione degli
 allegati sono da concordare con Persona 1 prima dell'integrazione.
 
-## Ground Truth preliminare (incremento 5)
+## GT segmentata
+
+### Ground Truth preliminare (incremento 5)
 
 Dalla root applicativa usare un ambiente dedicato con `python -m pip install -r worldbench/requirements.txt`.
 `pypdf>=4.0,<7` è già dichiarato nella root. WorldBench lo usa per ricomporre pagine PDF,
@@ -373,178 +375,415 @@ senza OCR aggiuntivo. La GT precede l'esecuzione di AIppunti. Rimane privata in
 trascrizioni e risposte. L'isolamento è logico. Non consegnarla come allegato.
 
 ```python
-from worldbench.config import load_settings
+from worldbench.config import Settings
 from worldbench.ground_truth import preliminary
 
-settings = load_settings()
+settings = Settings()
 # prepared è il PreparedMaterials già ottenuto da prepare_from_json.
 estimate = preliminary(prepared, settings, estimate_only=True)
 ```
 
-La stima locale riporta blocchi, caratteri, byte PDF e chiamate di base (due per blocco
-leggibile, due per il consolidamento se necessario e due per l'analisi). Correzioni,
-suddivisioni e retry possono aumentare il totale. La cache può ridurlo fino a zero.
 
-1. L'ingresso controlla manifest, copie originali e hash. La trascrizione attesa archivia
-   ogni script originale con indice. Vale null senza script. Nessun STT o verifica del parlato.
-2. Estrazione indipendente dalla richiesta. Finestre iniziali di 6.000 caratteri o 6 pagine
-   con contesto sovrapposto dove possibile. Riferimenti inclusivi da uno per pagina,
-   riga o carattere assoluto per righe lunghe. Indici delle fonti da zero. PDF inviati
-   direttamente come documenti multimodali. Limite locale 12 MB per parte prima di base64.
-   Risposte locali incomplete o troncate provocano suddivisione finché possibile.
-3. Il consolidamento globale assegna ogni fatto a un solo gruppo di equivalenza.
-   Il primo membro identifica il concetto. Restano i riferimenti e i conflitti reciproci.
-   L'analisi usa richiesta letterale quando prevista, scenario, vincoli e operazioni.
-   Il modello assegna importanza 1–5 e descrive comportamenti osservabili.
-4. Python controlla formato, intervalli, identità, completezza degli ID e reciprocità.
-   Una richiesta separata allo stesso modello ricontrolla ogni fase. Per l'estrazione
-   riceve anche il blocco originale, per le fasi globali il catalogo e i dati pertinenti.
-   Sono possibili errori correlati. Nessuna verifica scientifica. `cycles=2` limita
-   le correzioni per fase o blocco indipendentemente dai retry tecnici. Si preservano
-   gli elementi fuori bersaglio. Errori residui interrompono la pubblicazione.
-5. `runs/<id>/complete.json` contiene il risultato in `value`, con digest separato.
-   Conservare il percorso e le versioni per le ripetizioni. Le due cache in `extractions`
-   e `analyses` controllano identità, SHA-256 e struttura. `regenerate_extraction=True`
-   produce una nuova versione che richiede una nuova analisi. `regenerate_analysis=True`
-   conserva l'estrazione. Le versioni precedenti restano disponibili. Dopo interruzione
-   rilanciare a parità di input senza forzare per recuperare le chiamate complete.
-   Consultare `work/` per richieste, verifiche, proposte, tempi e token disponibili.
-   Non si garantisce la ripetibilità di una generazione remota.
+### Procedura corrente — GT segmentata
 
-`preliminary` indica un risultato preliminare. `supervision=True` marca `review_pending`
-per ispezione privata. `partial` prevale in presenza di lacune. Tutti gli esiti hanno
-`definitive=false`. Consultare `coverage.json` e `failed.json` in caso di problemi.
-Se nessuna fonte è leggibile la generazione si arresta, salvo difficoltà intenzionale
-esplicitata con `intentional_unreadable=[0]` per la prima fonte (elencare tutte quelle
-interessate). L'assenza deliberata produce `absence=true` e concetti vuoti.
-Un TXT non UTF-8 viene già respinto in preparazione. Lo stato di supervisione consente
-ispezione, senza interfaccia di approvazione. Gli hash rilevano alterazioni accidentali,
-senza autenticare l'autore. L'integrazione globale richiede un catalogo che entri nel
-contesto locale di 400.000 caratteri per prompt e nella risposta. Le fasi globali usano
-almeno 32.768 token di budget di output. Se si superano i limiti il flusso può fermarsi
-con artefatti intermedi. Restano da provare lezioni da 30–90 minuti, fedeltà semantica,
-dimensioni delle richieste, SDK con PDF reali e prestazioni. Nessuna esecuzione congiunta
-con AIppunti o Evaluator.
+**Incremento 5 aperto.** Il Test 3 ha evidenziato il limite del consolidamento globale.
+Questa revisione segue le otto decisioni approvate. Il percorso di produzione è unico.
+Il codice diagnostico delle coppie e il laboratorio restano separati. Test 1, 2A e 2B
+precedenti non validano questa versione. Nessun aggiornamento dello schema condiviso.
 
-### Vincoli Google e fonti tecniche
+```python
+from worldbench.config import Settings
+from worldbench.ground_truth import preliminary
 
-[Gemini 3.5 Flash Lite](https://ai.google.dev/gemini-api/docs/models/gemini-3.5-flash-lite)
-documenta PDF, output strutturati, 1.048.576 token in ingresso e 65.536 in uscita e
-un livello gratuito. [Elaborazione documenti](https://ai.google.dev/gemini-api/docs/document-processing)
-indica 50 MB e 1.000 pagine per PDF. Il codice usa parti inline, senza Files API.
-[SDK Python 3.12.0](https://pypi.org/project/google-genai/3.12.0/) e
-[JSON strutturato](https://ai.google.dev/gemini-api/docs/structured-output) per Part.from_bytes
-e schema di risposta. Compatibilità valutata staticamente, da verificare nel servizio.
-Controllare [quote per progetto](https://ai.google.dev/gemini-api/docs/rate-limits)
-in AI Studio prima delle prove. La disponibilità del piano dipende dal progetto.
-I [termini](https://ai.google.dev/gemini-api/terms) prevedono possibili utilizzi dei
-dati e revisione umana per servizi gratuiti, con regole specifiche per SEE, Svizzera
-e Regno Unito, anche per la distribuzione di client. Usare solo dati sintetici
-autorizzati. Vengono trasmessi script, pagine, proposte e, in analisi, messaggio,
-istruzione e decisioni private. Verificare anche il diritto di inviare questi ultimi.
-
-### Diagnostica reale separata — in attesa di autorizzazione
-
-PowerShell dalla root, una riga alla volta. Prima creare i campioni locali.
-
-```powershell
-$env:WORLDBENCH_GT_FIXTURES='create'
-python -B -m worldbench.gt_diagnostic
-Remove-Item Env:WORLDBENCH_GT_FIXTURES
+# prepared è la preparazione privata già completata. Nessun provider durante la stima.
+path = preliminary(prepared, Settings(), estimate_only=True)
 ```
 
-Usare il percorso stampato. In assenza di autorizzazione fermarsi ai campioni.
-Dopo autorizzazione separata alla preparazione, configurare Gemini gratuito e
-Azure F0 solo se occorre sintesi. Iniziare con text.json. La preparazione può
-consumare quota dell'interprete e del TTS. Per una preparazione esistente saltare
-la seconda riga e indicare la directory contenente private e attachments.
+1. Controllare manifest e hash di originali e allegati, anche prima del riuso.
+   Python continua a partire dai testi e dai PDF privati. Il transcript atteso
+   è lo script, con una voce per sorgente, null senza script. Nessuna STT o misura
+   della fedeltà effettiva del parlato. Errori originali e contraddizioni si conservano.
+2. Finestre iniziali di 6.000 caratteri o 6 pagine, nei confini naturali disponibili.
+   Le sovrapposizioni restano tracciate. Il nuovo modulo `gt_segments.py` usa
+   caratteri, simboli e densità numerica, con 14 punti per pagina PDF. Specifiche
+   tecniche locali: soglia fissa di 51 punti, indipendente dal tetto di risposta GT
+   WORLDBENCH_GT_OUTPUT_TOKENS (8192). Il default generico Gemini resta 4096. Una pagina può superare la stima.
+   Copertura e suddivisioni controllate in Python. Gli script conservano coordinate
+   assolute inclusive da 1 per righe o caratteri. I PDF sono inviati come pagine
+   multimodali con almeno una revisione sullo stesso documento. Pagine relative da
+   uno durante ogni dialogo e assolute nel risultato. Massimo locale 12 MB per parte.
+3. Prima richiesta per segmento leggibile: Gemini estrae unità contestualizzate con
+   fatti autonomi, coordinate e lacune. Lo sperimentatore può cambiare la richiesta
+   riusando questa fase. La seconda richiesta riceve fonti originali, proposta, ID
+   Python, messaggio effettivo, obiettivi e vincoli. Controlla omissioni, invenzioni,
+   contesto, formule, valori, condizioni, materiale visivo e incoerenze. Per ogni
+   fatto restituisce un intero da 1 marginale a 5 essenziale secondo la rubrica.
+   Assenza di quote o premi per frequenza e correttezza scientifica.
+4. Correzioni per ID, motivazione, omissioni o lacune. Python preserva gli elementi
+   fuori bersaglio. Nuova revisione dell'intero segmento corretto con voti completi.
+   Due cicli predefiniti per segmento, distinti dai retry. Risposte troncate o
+   strutturalmente incoerenti possono provocare bisezione locale e nuove chiamate.
+   Se il blocco minimo fallisce o la revisione resta irrisolta, la pubblicazione si
+   interrompe. Nessuna etichetta di completezza per una lacuna nota.
+5. Python conserva ogni fatto con contesto, riferimenti, evidenze, provenienza e voto.
+   Chiave prudente con contesto, soggetto, condizioni, grandezza, unità, testo e valore.
+   Normalizzazione NFC, spazi, decimali esatti e pochi alias espliciti, senza conversioni
+   di scala o cambiamenti delle maiuscole SI. Le equivalenze locali certe sono richieste
+   già in estrazione. L'indice globale unisce soltanto firme e asserzioni concordanti.
+   Il catalogo 14 riconosce le copie dello stesso fatto in segmenti sovrapposti anche
+   con condition="?". Richiede identità letterale di contesto e campi del fatto, stessa
+   fonte, stessa unità di riferimento e stessi estremi assoluti inclusivi. Per i PDF
+   le pagine locali sono ricondotte alla fonte prima del confronto. Le ripetizioni
+   ambigue sono abbinate una a una tra segmenti. Ogni ID, evidenza e voto resta
+   nel catalogo privato anche se il riferimento è unico. La cache delle fasi a monte
+   resta alla versione 13: il catalogo viene ricostruito in ogni nuova esecuzione.
+   Per le contraddizioni numeriche il catalogo 15 confronta soggetto, grandezza,
+   condizione, unità e contesto residuo. Esempio: «Prova A: massa del sensore 1 kg»
+   e «Prova A: massa del sensore 2 kg» conservano lo stesso ambito di confronto.
+   Si isola una sola misura decimale esplicita concordante con il valore e l’unità
+   del fatto. Numeri di prova e altri qualificatori restano nella chiave. Condizioni
+   sconosciute riconoscibili, approssimazioni e più letture della stessa unità
+   impediscono il nuovo confronto automatico. Restano i conflitti espliciti della revisione.
+   Unità confrontate con le sole equivalenze ortografiche già previste. Conservati
+   entrambi i concetti con evidenze e contesti originali. La deduplicazione usa ancora
+   la firma completa. Restano possibili omissioni con parafrasi, unità implicite o
+   valori non letterali e falsi positivi per condizioni implicite o metadati errati.
+   Le revisioni e le estrazioni mantengono le identità precedenti.
+   In caso di voto discordante si usa il minimo conservando tutti i voti e la discordanza.
+   Dichiarazioni incompatibili restano separate. I conflitti segnalati localmente e
+   le misure decimali esatte discordanti sulla stessa firma completa generano collegamenti
+   reciproci. Il numero di coppie risultanti può crescere quando molte misure incompatibili
+   condividono la stessa firma. Nessun confronto remoto per questi collegamenti.
+   Non sono garantiti né deduplicazione semantica completa né rilevamento esaustivo:
+   il modello può sbagliare gli attributi, il contesto può variare e le parafrasi possono
+   restare separate. La qualità dell'estrazione richiede confronto con gli originali.
+6. Due invii separati per proporre e controllare i comportamenti attesi a partire
+   dalla richiesta e dalle condizioni. Messaggio, comportamenti e istruzioni private
+   restano separati dai dati inviati nella fase di estrazione. Nessuna richiesta
+   ordinaria di partizione degli ID, confronto fra coppie o punteggio globale.
+
+### Versioni, esiti ed esportazione privata
+
+Le versioni delle estrazioni dipendono da originali, ruoli, blocchi, algoritmo, schema,
+coordinate, istruzioni e impostazioni. La revisione dipende dalla versione estratta,
+dal contenuto, dalla richiesta e dai vincoli. I comportamenti restano indipendenti.
+La generazione a unità ha un'identità distinta dalle GT precedenti. Nessuna migrazione
+automatica di vecchie occorrenze prive delle garanzie richieste. Digest, verifiche
+strutturali e richieste compatibili consentono di recuperare gli intermedi interrotti.
+Riprendere con gli stessi parametri senza rigenerazioni. Gli hash rilevano danni
+accidentali, non attestano autenticità o qualità delle fonti.
+
+`regenerate_extraction=True` genera una versione distinta con nuova analisi.
+`regenerate_analysis=True` mantiene l'estrazione. Una suddivisione in revisione può
+richiedere nuove estrazioni locali. Conservare il risultato privato scelto per ciascun
+esperimento e riutilizzarlo nelle ripetizioni. Non trasferire file della GT fra gli allegati.
+
+- `runs/<id>/complete.json` contiene il record privato in `value`. `private_units` conserva
+  unità e fatti revisionati. `concepts` contiene evidenze, importanze 1–5, conflitti diretti
+  e riferimenti alla fonte originale. `segment_map` riporta le finestre iniziali adattate.
+  Le ulteriori suddivisioni sono nell'albero dei segmenti. Controllare i riferimenti
+  assoluti nelle evidenze. `catalog.json` e `coverage.json` sono privati.
+- `partial` indica lacune, `review_pending` supervisione richiesta e `preliminary` esito
+  preliminare. L'assenza intenzionale senza allegati è distinta dall'illeggibilità.
+  `intentional_unreadable=[0]` dichiara intenzionalmente illeggibile la prima fonte.
+  Se le fonti ordinarie risultano tutte illeggibili la pipeline si arresta.
+  L'intervento umano è facoltativo e consente ispezione degli intermedi.
+  L'estrattore e il revisore condividono il modello e possono ripetere gli stessi errori.
+  Nessuna verifica scientifica. Gli esiti scientifici restano vuoti e le anomalie TTS
+  non sono accertate.
+### Atomicità nel segmento: estrazione e revisione
+
+Lo statement deve essere leggibile da solo e contenere una sola affermazione con i
+qualificatori necessari. Nel caso del carrello separare massa, spazio, tempo e velocità
+media, se espliciti. Conservare le condizioni che identificano la misura. Una formula
+con ipotesi o un nesso causa-effetto può richiedere più termini nello stesso fatto.
+Ogni ID è controllato anche per contaminazioni fra testi diversi. Una corrispondenza
+letterale richiede confronto sulla fonte, senza automatismi. Il modello segnala tutti
+gli ID interessati in issues, usa missing per omissioni reali, corregge su bersagli
+e ripete la revisione con i nuovi testi prima dei voti. Due invii normali per segmento,
+più due per ciclo correttivo. Il validatore Python tutela gli elementi fuori bersaglio
+e verifica la struttura. La precisione semantica dei nuovi prompt resta da misurare.
+
+Il testo di INSTRUCTIONS è incluso anche nell’audit e nella correzione. Le nuove
+richieste generano chiavi diverse. Manteniamo algoritmo 13 e catalogo 15. Non tentare
+--resume-review su una richiesta precedente con prompt diversi. Per le sonde eseguire
+una nuova estrazione e confrontare initial e final con la fonte, anche se issues è vuoto.
+Il preventivo originario del Test 3 e il relativo grant riguardano il vecchio scenario.
+Prima della validazione reale ricontrollare registro e quote. Il budget delle sonde
+concorre al cumulativo generale e può cambiare il preventivo successivo.
+
+- `atomic_preview.json` è una proiezione privata e deterministica, mai un input pronto
+  per Evaluator. ID progressivi, statement per fatto, fonti audio e slide,
+  riferimenti relativi, pagine e comportamenti. `reference_transcript.txt` unisce gli script
+  con un separatore di riga. L'indice privato conserva intervalli e provenienze.
+  La proiezione privata 2 conserva lo statement letterale e integra solo subject e
+  condition del fatto se disponibili e assenti nel testo. Per una misura ellittica
+  come «Vale 1 kg» aggiunge anche quantity quando il numero e l’unità coincidono.
+  Esempio: contesto «Prova A: R2 misura 10 ohm; R2 assorbe 25 mA», statement «R2 misura
+  10 ohm», subject R2, condition Prova A. Anteprima «R2 misura 10 ohm — Prova A».
+  Definizioni, formule e cause con più elementi conservano l’intera relazione.
+  Il contesto di unità resta integrale nel catalogo privato. atomic_checks.json
+  associa ID della preview e del catalogo per controllo manuale se il contesto non
+  compare letteralmente o più grandezze condividono lo statement. Le segnalazioni sono
+  prudenziali, possono essere superflue e non individuano ogni errore semantico.
+  Se lo statement contiene già fatti autonomi diversi o un qualificatore compare
+  soltanto nel contesto, verificare gli originali. Nessun taglio o completamento
+  inferito. Il file di controllo è privato e separato dallo schema della preview.
+  La proiezione si rigenera a ogni run anche a cache completa. Algoritmo remoto 13,
+  catalogo 15 e validazioni restano invariati.
+  I PDF sono riferiti con percorsi relativi alla preview. La bozza storica v1 indica
+  required/optional. La preview mantiene i numeri 1–5 in attesa di Persona 3.
+  La bozza richiede almeno un concetto anche senza fonti. I test confrontano campi,
+  riferimenti e tipi locali. Nessuna ratifica o validazione dell'Evaluator.
+  Nel clone attuale shared ed evaluator espongono solo README. Non consegnare a terzi
+  la cartella della GT, inclusi richieste di correzione, obiettivi e log.
+
+### Budget e diagnostica per segmento
+
+`estimate.json` conteggia i blocchi locali e proietta 2N+2 invii a freddo se N blocchi
+sono leggibili. La cache può ridurli a zero. Con due cicli sono possibili fino a
+quattro chiamate correttive aggiuntive per blocco e altre quattro per i comportamenti,
+oltre a retry e suddivisioni. Il limite configurato del singolo output non viene alzato.
+Il numero minimo di minuti RPM presuppone una finestra vuota e invii istantanei.
+
+`forecast` usa due volte i caratteri dei metadati più prompt e schemi, divisi per tre,
+poi 120 token per punto per la proposta reinviata e 1.600 token fissi.
+Uscita ipotizzata 150 token per punto (120 estrazione e 30 revisione) più 500. Il calcolo esclude i token visivi dei
+PDF e il costo reale dei retry. Nessun countTokens. La densità non misura il numero
+effettivo di fatti. La rubrica e i limiti PDF richiedono ancora verifica sul servizio.
+
+| Campione offline | Blocchi iniziali → adattivi | Invii base | Token ingresso | Token uscita | Totale stimato |
+|---|---:|---:|---:|---:|---:|
+| Test 3, 30 min | 4 → 18 | 38 | 154.742 | 110.300 | 265.042 |
+| Ordinaria 90 min | 12 → 56 | 114 | 468.045 | 331.100 | 799.145 |
+| Densa 90 min | 13 → 77 | 156 | 666.386 | 497.300 | 1.163.686 |
+
+Calibrazione su due soli segmenti sintetici da 48 punti a 8192. Misurati 4857/1185
+token candidati per estrazione/revisione ordinaria e 4169/1177 densa, 11952 e 10436
+token totali. Le stime arrotondate 120/30 superano i massimi osservati per punto
+di circa 19% e 22%. Si ipotizza lo stesso costo di estrazione per il testo reinviato.
+I fissi 1600/500 riguardano i comportamenti e sono esclusi dalle sonde. Nessuna garanzia
+sui segmenti successivi. La previsione può superare il budget anche per 30 minuti.
+Il tetto effettivo entra nella cache GT e nella prenotazione di ogni tentativo.
+Per riprendere mantenere la stessa configurazione. Il cambio di tetto separa le versioni.
+
+### Controllo dei fatti quantitativi (soluzione C)
+
+Validazione mirata del 28 dicembre 2026 completata sui primi due segmenti di prova
+(uno per campione). Riscontro diretto sugli script e rispetto agli attesi: 48/48 per
+ciascuno. Nessuna anomalia strutturale, correzione o suddivisione. Nella densa le
+ripetizioni numeriche in quantity sono passate da 48 a zero. Ordinaria 12153 token
+noti inclusa la sola revisione ripresa (6492), escluso il 503 di consumo ignoto.
+Densa 11303. Voti interni presenti per tutti gli ID. Qualità dei voti, consolidamento
+tra fonti e lezioni intere rimangono da verificare. Incremento 5 aperto.
+
+Nei fatti privati subject identifica l'entità, condition le condizioni, quantity il nome
+della grandezza, value il decimale esatto e measure l'unità originale. Per esempio
+(R2, prova A, resistenza, 10, ohm). Il segnaposto ? indica campo ignoto o non applicabile.
+Il nome può contenere cifre, come concentrazione di CO2. Un nome interamente numerico
+o un value fuori formato genera un rilievo per ID. La proposta grezza resta ispezionabile.
+La revisione locale confronta tutti i campi con frase ed evidenza originale. Un'approvazione
+del modello non annulla un errore strutturale. Riparazione mirata e nuova revisione entro
+i cicli disponibili. Se l'anomalia persiste il segmento resta irrisolto. Il catalogo
+ricontrolla gli artefatti validati prima di confrontare firme e valori. Nessuna inferenza
+di grandezze dalle unità. Due invii base per segmento, due ulteriori per ciclo correttivo.
+
+Algoritmo 13, validazione 4 e nuovi prompt separano la cache storica. Le proiezioni
+sopra includono i nuovi prompt. Ricalcolare prima degli invii.
+Le vecchie sonde a 8192 hanno riportato 48 valori corretti ciascuna rispetto agli attesi,
+ma la densa ripeteva value in quantity 48 volte. Controllare direttamente script, soggetto,
+condizioni, grandezza, numero e unità prima e dopo la revisione. Le verifiche automatiche
+non riconoscono ogni etichetta semanticamente errata. Le nuove prove remote richiedono autorizzazione.
+Da root applicativa usare python -B -m worldbench.gt_segment_probe ordinary oppure dense
+per il solo preventivo. Solo con consenso per la singola prova e piano gratuito verificato
+aggiungere --send con WORLDBENCH_GT_SEND=authorized, poi ripristinare l'ambiente.
+Le nuove directory diagnostiche preservano le precedenti.
+
+Misurati offline i segmenti con configurazione predefinita e fixture sintetiche.
+Il testo da 30 minuti coincide byte per byte con quello del Test 3 locale.
+I minuti sono nominali. Gli invii sono calcolati, i token sono una proiezione.
+Nelle vecchie simulazioni il solo confronto richiedeva 72, 162 e 1.846 invii per
+Test 3, lecture90 e dense90. Le ipotesi di estrazione sono differenti.
+La riduzione delle chiamate non prova la sostenibilità sul piano gratuito.
+
+Il registro cumulativo privato `ground_truth/ledger` persiste tra esecuzioni.
+Limiti locali invariati: 40 invii, 200.000 token e 4 RPM. Le prenotazioni preventive
+usano byte, schema, output massimo e allegato. Un invio con consumo mancante conserva
+la riserva. Anche una stima sotto il limite può provocare Pause per quota residua.
+Nessun azzeramento o aumento automatico. Se interviene Pause per limite cumulativo,
+fermarsi e verificare il registro. Per i soli RPM la procedura attende fuori dal lock
+del registro e rivaluta tutti i limiti. `rpm_wait_seconds` è separato dai tempi API.
+
+`progress/*/segment.json` indica blocchi completati e residui, fatti osservati,
+chiamate base rimanenti e output stimato. `usage.json` separa invii, tentativi,
+correzioni, cache, tempi e token mancanti. Non sommare due volte tentativi e recuperi.
+`failed.json` registra sospensioni ed errori. Nessun risultato parziale interrotto
+va usato come verità definitiva. Il registro locale non certifica le quote del servizio.
+
+
+### Verifica offline
+
+Per stimare una preparazione esistente sostituire il percorso con la directory privata effettiva.
 
 ```powershell
-$env:WORLDBENCH_GT_INPUT='C:\prove\text.json'
-python -B -c "import os; from worldbench.preparation import prepare_from_json; from worldbench.config import load_settings; print(prepare_from_json(os.environ['WORLDBENCH_GT_INPUT'],load_settings()).directory)"
-$env:WORLDBENCH_GT_PREPARATION='C:\prove\preparazione'
-$env:WORLDBENCH_GT_SEND=$null
-python -B -m worldbench.gt_diagnostic
+$env:WORLDBENCH_GT_SEND=$null; $env:WORLDBENCH_GT_FIXTURES=$null; $env:WORLDBENCH_GT_PREPARATION='C:\prove\preparazione30'; python -B -m worldbench.gt_diagnostic
 ```
 
-Leggere la stima. Solo dopo conferma del piano gratuito, della quota e del consenso
-esplicito all'invio dei contenuti al servizio, per un caso alla volta:
+### Budget adattivo (incremento 5)
+
+Preventivo e consenso sono distinti. Selezionare la stessa preparazione e usare lo stesso
+ambiente per i tre passaggi. Una sola elaborazione locale per root GT, comprese le sonde.
+Il blocco tra processi si libera alla chiusura. Le sonde mantengono il proprio consenso
+separato e concorrono al registro generale. Il provider simulato dei test usa cartelle
+temporanee. I prompt e le soglie di segmentazione non dipendono dal budget.
+
+Nel report estimate.json leggere adaptive_budget. work indica le richieste base ancora
+mancanti, input e output estrapolati. full_forecast conserva la stima a freddo.
+Le fasi usano la stessa chiave, SHA e controlli di produzione. Anche nel checkpoint
+incompleto il preventivo segue i prompt effettivi fino alla prima richiesta mancante.
+Non attribuisce risparmi per risposte future sconosciute. Una suddivisione salvata
+mantiene la struttura dei figli. Retry, tagli futuri e correzioni impreviste sono extra.
+Le previsioni residual.json in progress aggiornano il lavoro dopo segmenti e fasi.
+In caso di stop o arresto riaprire lo stesso preventivo. Il preventivo non rinnova i tetti.
+
+Con N invii residui, T input più output residui, k=WORLDBENCH_GT_FACTOR (1.25, minimo 1),
+additional.requests = ceil(kN), additional.tokens = 1000 ceil(kT/1000) + H. Tutto zero
+se cache completa. H è almeno 26000 e copre la più grande prenotazione prevista.
+Per una richiesta nota usare byte prompt, schema, allegato e tetto output. Quando manca
+la proposta di estrazione, ipotesi locale per il futuro audit: aggiungere 3 byte per
+token di estrazione previsto e 2000 byte per schema, ID e istruzioni. Per il secondo
+invio globale aggiungere 2000 byte. Non è un massimo garantito. visual_uncalibrated
+segnala PDF senza costo visivo calibrato. Valutare allegati e margini prima del consenso.
+
+baseline = registro di tutti gli scenari, reported per totali noti e held per consumi
+ignoti. required = baseline + additional, tetti cumulativi suggeriti per una NUOVA
+autorizzazione. above_general segnala insufficienza del limite generale. grant_left
+e general_left sono i residui vincolanti durante una ripresa. Non sommare di nuovo
+additional al grant esistente. Nessuna quota cloud viene letta. 4 RPM in attesa locale.
+Un invio che non entra in entrambi i tetti determina Pause, anche con una stima positiva.
+Uso effettivo comunicato e riserve ignote persistono nel ledger anche dopo errori.
+
+Solo dopo approvazione della Persona 2, configurare esplicitamente eventuali tetti generali
+di processo con WORLDBENCH_GT_LIMITS (JSON requests, tokens, rpm). Default 40, 200000, 4.
+Rigenerare il preventivo con i tetti scelti. Copiare l’intero approval_code appena stampato.
+Il codice lega scenario, configurazione, lavoro, margine, registro, versione del consenso
+e limiti. Un preventivo superato viene respinto. Con il comando seguente si salva
+unicamente l’autorizzazione privata in permissions, senza invii.
+
+~~~powershell
+$env:WORLDBENCH_GT_SEND=$null; $env:WORLDBENCH_GT_APPROVE=Read-Host 'Codice preventivo approvato'; try { python -B -m worldbench.gt_diagnostic } finally { Remove-Item Env:WORLDBENCH_GT_APPROVE -ErrorAction SilentlyContinue }
+~~~
+
+Controllare grant e limiti. Solo dopo ulteriore consenso per invio, piano gratuito,
+fonti e quote RPM/TPM/RPD verificati, eseguire nella stessa sessione:
+
+~~~powershell
+$env:WORLDBENCH_GT_APPROVE=$null; $env:WORLDBENCH_GT_SEND='authorized'; try { python -B -m worldbench.gt_diagnostic } finally { Remove-Item Env:WORLDBENCH_GT_SEND -ErrorAction SilentlyContinue }
+~~~
+
+Per riprendere ripetere solo il comando di invio con nuova autorizzazione all’invio
+e tetti approvati di processo. In caso di insufficienza richiedere nuova approvazione
+sul residuo. Un nuovo grant sostituisce il residuo precedente a partire dallo speso
+dello scenario, senza sommare le autorizzazioni. Non cancellare ledger, permissions o
+checkpoint e non rigenerare forzatamente le fasi. Il cambio di preparazione, fonti,
+configurazione o richiesta può cambiare scenario. Rimuovere gli override locali al termine.
+
+Dalla root applicativa con pypdf disponibile, senza servizi esterni.
 
 ```powershell
-$env:WORLDBENCH_GT_SEND='authorized'
-python -B -m worldbench.gt_diagnostic
-Remove-Item Env:WORLDBENCH_GT_SEND
+python -B -m unittest discover -s tests -p "test_worldbench*.py"
 ```
 
-| JSON | Controllo manuale atteso |
-|---|---|
-| text | A=1 e B=2 a pagina 1 |
-| pdf_2a | Test 2A, sample_centered.pdf. Pagina 1 A=1 e B=2. Pagina 2 C=A+B e barra B visivamente doppia di A, senza dedurre scale numeriche. |
-| pdf_2b | Test 2B, sample.pdf originale. Valutare successivamente l’incertezza dell’attribuzione delle barre. |
-| pdf | Alias storico del 2B |
-| long | Verificare più intervalli, ripetizioni unificate e conflitto A=4 alla fine |
-| mixed | Riferimenti PDF e script conservati, conflitto esplicito |
-| broken | Arresto per PDF illeggibile |
-| partial | Lacuna registrata per il secondo file, risultati leggibili conservati |
-| empty | Richiesta letterale e comportamento per assenza, nessuna trascrizione |
+157/157 WorldBench e 164 successi complessivi, con un errore preesistente per groq mancante
+in AIppunti. Provider simulati per i test della GT. Nessuna chiamata reale, nessuna
+estrazione semantica delle fixture lunghe eseguita.
 
-Confrontare con gli originali anche omissioni, riferimenti, scale, vincoli e
-comportamenti. Ripetere lo stesso input per verificare i due riusi senza invii.
-Cambiare soltanto la richiesta e controllare il riuso della sola estrazione.
-Mantenere i file fuori dal controllo versione. Le prove simulate non misurano
-qualità didattica o scientifica.
+### Precedenti storici e monitoraggio permanente
 
-### Verifica offline della GT
+### Attesa RPM e confronto offline del 27 dicembre 2026
 
-Dalla root applicativa con i requisiti WorldBench disponibili:
-`python -B -m unittest discover -s tests -p "test_worldbench_gt.py"`.
-Ultima verifica con 25 nuovi test in 114/114 WorldBench. La suite complessiva
-ha registrato 121 successi e un problema già presente di importazione di groq.
-I PDF sono sintetici e il provider è simulato. Per richiamare una versione
-conservata, leggere `value` in `complete.json` e confrontare il digest SHA-256
-dell'intero record tramite `worldbench.gt_protocol.digest` con `sha256`.
-I dati di riferimento e i log possono contenere istruzioni private.
+Il solo limite RPM sospende il singolo tentativo fuori dal lock del ledger. Al risveglio si rileggono tutte le prenotazioni. I limiti cumulativi di richieste e token hanno precedenza e producono Pause senza ulteriore invio. Non servono riavvii per una normale attesa RPM. Se un altro processo prenota nel frattempo sono possibili attese successive. Il lock della fase della cache resta distinto. La pausa può essere interrotta conservando i checkpoint. Ripartire con gli stessi parametri dopo aver verificato il budget. Il tempo rpm_wait_seconds compare in usage.json per fase e totale, nella prenotazione riuscita e negli eventi rpm.json. I tempi delle fasi includono l'attesa, seconds dei tentativi la esclude. Un arresto brusco può impedire il resoconto finale. Il registro locale non certifica le quote del servizio.
 
-### Consolidamento offline prima delle prove reali
+Per lo storico delle coppie, default storici: neighbors=4, posting=24, batch=32, characters=24000, rpm=4, requests=40, tokens=200000. Nessun filtro sulle famiglie ripetitive. I valori 1 e 2 sono soltanto varianti offline. Un vicino è una posizione per criterio e direzione, non un limite sul numero di confronti finali per occorrenza. Cambiando neighbors non presumere riuso dei gruppi precedenti.
 
-Versione 3. Prima del riuso verificare manifest, originali, allegati e hash del derivato. Il controllo dei WAV non attesta il parlato. Le finestre possono sovrapporsi. Il controllo degli estremi rileva buchi e la suddivisione adattiva deve ricostruire l’intervallo originale. La partizione esaustiva degli ID e la reciprocità dei conflitti erano già controllate. La copertura semantica resta da verificare. Nessuna soglia di concetti. Le correzioni preservano le occorrenze estranee e limitano le aggiunte salvo omissioni esplicite. La pertinenza delle modifiche correlate resta affidata anche al revisore semantico.
+| Campione | Coppie con 1 / 2 / 4 | Chiamate base con revisione |
+|---|---|---|
+| Test 3, 183 occorrenze effettive | 406 / 615 / 1139 | 26 / 40 / 72 |
+| 90 minuti simulati con sovrapposizioni | 1301 / 1846 / 2577 | 82 / 116 / 162 |
+| 90 minuti densi simulati con sovrapposizioni | 11194 / 18873 / 29528 | 700 / 1180 / 1846 |
+| PDF e script cross | 6 / 6 / 6 | 2 / 2 / 2 |
+| Tre fonti simulate, 24 entità | 148 / 198 / 360 | 10 / 14 / 24 |
 
-Per i consumi leggere una sola volta ciascun file di tentativo. Un campo assente o null è ignoto, zero è un valore osservato. Il provider allega i contatori disponibili anche agli errori di blocco e troncamento. La verifica offline dei consumi usa errori simulati.
+La diagnostica ha usato file sintetici temporanei e provider in memoria. Nell'ultima riga la ricerca ha raggiunto 23, 28 e 48 contraddizioni rispettivamente su 48. Il riuso delle occorrenze del Test 3 ha permesso il confronto senza inviare dati. Non sono state misurate qualità semantica o durata reale GPU/API. Per la ripresa reale attendere approvazione, verificare che il budget cumulativo sia sufficiente e seguire la sezione GT segmentata. Le simulazioni non autorizzano cambiamenti del default.
 
-Per generare campioni senza rete, dalla root applicativa:
+### Ripresa diagnostica dopo errore di revisione
 
-```powershell
-$env:WORLDBENCH_GT_FIXTURES='create'; try { python -B -m worldbench.gt_diagnostic } finally { Remove-Item Env:WORLDBENCH_GT_FIXTURES }
-```
+Dalla root usare python -B -m worldbench.gt_segment_probe ordinary --resume-review DIRECTORY
+con la directory originale della sonda. Senza --send controlla offline campione, scenario,
+configurazione, checkpoint, richiesta di estrazione e prima revisione. I nuovi run salvano
+probe_config.json. Per il solo caso storico ordinario del 28 dicembre alle 02:18 UTC
+la configurazione incompleta è ricostruita dai default con output 8192 e zero retry.
+Con autorizzazione e piano gratuito verificato aggiungere --send e abilitare temporaneamente
+WORLDBENCH_GT_SEND=authorized. Nuova directory con origin.json. Il monitor prenota solo
+invii nuovi. Ammesse correzione e nuova revisione, nessuna estrazione o suddivisione.
+Una nuova ripresa riparte dalla proposta originale. Gli errori bloccano senza fallback.
 
-lecture30, lecture60 e lecture90 sono serie sintetiche con sei prove numeriche distinte per minuto nominale. L’output indica minuti nominali, parole, caratteri, segmenti e invii base. Verificare i dati del primo, centrale e ultimo esperimento, le unità e le relazioni. Durata indicativa e stima senza retry o correzioni. Prima di autorizzare la preparazione audio valutare separatamente Azure. Su preparazione autorizzata esistente:
+### Validazione delle sonde GT, 28 dicembre 2026
 
-```powershell
-$env:WORLDBENCH_GT_SEND=$null; $env:WORLDBENCH_GT_PREPARATION='C:\prove\preparazione'; python -B -m worldbench.gt_diagnostic
-```
+Con i prompt atomici ordinary ha restituito 48/48 fatti corretti e autonomi secondo il
+controllo di Persona 2, senza omissioni, duplicati o asserzioni aggiuntive, due chiamate,
+zero correzioni, 12475 token in 13,04 s. Voti di importanza ancora da verificare.
+Per le sole sonde gt_segment_probe il tetto locale cumulativo autorizzato è 260000
+token, 40 richieste e 4 RPM sullo stesso registro. Rimuovere WORLDBENCH_GT_LIMITS.
+La produzione rimane a 200000 di default. Prima di dense verificare la quota esterna,
+la prenotazione e il consenso. Il risultato di ordinary non convalida la GT completa.
 
-Atteso estimate.json. Solo dopo autorizzazione per il singolo caso e verifica Free Tier:
 
-```powershell
-$env:WORLDBENCH_GT_SEND='authorized'; try { python -B -m worldbench.gt_diagnostic } finally { Remove-Item Env:WORLDBENCH_GT_SEND }
-```
+### Diagnostica Test 3, sola estrazione del secondo segmento (28 dicembre 2026)
 
-Procedere in ordine crescente. Controllare copertura e versioni intermedie. Il catalogo globale può superare il budget d’uscita o la finestra di contesto. In caso di arresto conservare i checkpoint e discutere un eventuale consolidamento gerarchico prima di implementarlo.
+Dalla radice applicativa impostare WORLDBENCH_GEMINI_MODEL=gemini-3.1-flash-lite
+per il singolo processo, rimuovere WORLDBENCH_GT_LIMITS e disattivare WORLDBENCH_GT_SEND.
+Usare python -B -m worldbench.gt_segment_probe test3-second per verificare offline.
+La sonda richiede lo storico locale della prova con i nuovi prompt: righe 13–24,
+richiesta units del 503 delle 12:16:29 UTC. La stessa richiesta è riuscita alle
+12:20:19 su Gemini 3.5. L’ultimo 503 di quel run riguarda il terzo segmento.
+Non sostituire i campioni o riprendere la pipeline. La chiave applicativa non include
+il modello, verificato separatamente insieme alla configurazione storica.
 
-### Ripresa dopo la prima validazione reale GT
+Solo con consenso specifico, chiave e disponibilità gratuita del modello verificate
+aggiungere --send e abilitare WORLDBENCH_GT_SEND=authorized temporaneamente. Una sola
+estrazione senza revisione, correzioni, dimezzamento o retry. Nuovo percorso privato
+segment_diagnostics/test3-second/<modello>/<run> sotto ground_truth. Verificare
+metrics.json e il tentativo in calls: risposta disponibile, validazione strutturale e
+coordinate, tempi, modello, errori e consumo. Un errore senza utilizzo noto conserva
+la riserva. Nessuna garanzia di qualità semantica. Nessun riuso nella cache di produzione.
+Il limite locale delle sonde è ora 260000 token, 40 richieste e 4 RPM sul ledger comune.
 
-Il PDF testuale è riuscito, incluso il riuso. Il PDF multimodale ha fallito con il vecchio protocollo. Ora il revisore segnala omission in estrazione con targets vuoto, oppure correction con bersagli esistenti. Per omissioni nei comportamenti usare correction sul campo behaviors. Il consolidamento usa gli ID dei membri interessati. Le coordinate PDF nel dialogo locale sono relative da uno. Python converte dopo la revisione e prima della ricomposizione. Le lacune libere riportano segmento originale e convenzione locale. Script invariati. Cache GT algoritmo 4, validazione 2, storico preservato. Ultima suite offline 119/119 WorldBench e 126 successi complessivi con groq mancante.
+Solo test3-second usa timeout_ms=120000 dopo verifica della configurazione storica a 30000. Zero retry. Le altre sonde mantengono il proprio timeout.
 
-Per il 2A utilizzare la preparazione di pdf_2a.json con sample_centered.pdf. Riservare la precedente preparazione pdf al 2B. Ripetere sulla preparazione selezionata, senza ripreparare o invocare Azure. Dalla root applicativa, prima la stima locale:
+### Attese per errori temporanei GT (29 dicembre 2026)
 
-```powershell
-$env:WORLDBENCH_GT_SEND=$null; $env:WORLDBENCH_GT_PREPARATION='C:\prove\preparazione_pdf'; python -B -m worldbench.gt_diagnostic
-```
+Session.ask applica ai soli errori temporanei attese minime 30 e 60 s per i due retry
+configurabili, al massimo tre tentativi. Usa il maggiore tra minimo e indicazioni
+Retry-After e RetryInfo. Oltre 120 s o dopo tre errori temporanei si interrompe con
+Pause. Un numero configurato inferiore di retry resta vincolante. Il singolo tentativo
+SDK è distinto dalla politica applicativa. Politica in backoff.json, durata effettiva
+in wait_N.json accanto ai tentativi. Non sommare due volte il tempo di fase. Le attese
+RPM sono separate. Ogni tentativo richiede nuova prenotazione, controlli dei tetti e
+RPM. Nessuna modifica alle identità. Ripristinare gli stessi parametri della preparazione.
+In caso di pausa verificare anche la rappresentabilità del consenso mediante il fattore
+unico del preventivo: non creare manualmente grant o modificare le riserve.
 
-Solo dopo autorizzazione esplicita e verifica del piano gratuito e dei materiali:
+### Tetti GT espliciti
 
-```powershell
-$env:WORLDBENCH_GT_SEND='authorized'; try { python -B -m worldbench.gt_diagnostic } finally { Remove-Item Env:WORLDBENCH_GT_SEND }
-```
-
-Controllare A=1 e B=2 a pagina 1, C=A+B e confronto qualitativo delle barre a pagina 2. Non attribuire una scala numerica assente. Controllare le revisioni e il riuso in una replica autorizzata. Esito reale del nuovo prompt ancora aperto.
+Lasciando WORLDBENCH_GT_CEILINGS assente si usa il margine automatico storico.
+Per un preventivo esplicito usare questa variabile di processo con oggetto JSON
+contenente esattamente requests e tokens, interi positivi cumulativi dello scenario.
+Le nuove disponibilità sono le differenze dai consumi di scenario, comprese le riserve
+ignote. Ogni differenza deve essere positiva e rientrare nel residuo generale. Il fattore
+automatico non determina i due importi espliciti. La riserva singola resta informativa.
+Ripetere la stima con WORLDBENCH_GT_APPROVE uguale al codice appena verificato solo dopo
+consenso. Il grant è versionato e validato con lo stesso meccanismo storico. Eliminare
+APPROVE e CEILINGS prima dell’esecuzione, mantenere i limiti di processo autorizzati.
+Per retry e invii controlli e prenotazioni restano quelli del monitor. Mai aumentare
+automaticamente o riportare margine già consumato.

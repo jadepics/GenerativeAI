@@ -2,15 +2,13 @@
 
 ## WorldBench
 
-Il clone locale contiene il caricatore degli scenari, l'interprete Gemini con cache versionata e la
-preparazione dei materiali con Azure Speech, cache WAV e rumore bianco. Il
-24 dicembre 2026 sono riuscite le verifiche manuali di sintesi reale e
-riutilizzo della cache, con un testo breve e un testo in tre segmenti.
-L'ultima suite automatica WorldBench, separata dalle prove manuali, ha
-riportato 119 test superati. La [Ground Truth preliminare privata](worldbench/README.md#ground-truth-preliminare-incremento-5) è disponibile con prove offline. La prima prova GT testuale è riuscita. Il PDF multimodale richiede una nuova validazione. Incremento 4 concluso. L’interprete Gemini ha superato i sei scenari reali dopo la correzione del prompt. La validazione congiunta dei componenti resta aperta. Lezioni da 30–90 minuti e formato finale degli
-allegati da consegnare ad AIppunti restano da verificare e concordare.
-Vedi [WorldBench](worldbench/README.md) per risultati, configurazione e comandi.
-
+La [Ground Truth preliminare segmentata](worldbench/README.md#gt-segmentata) lavora
+sugli originali privati. Conserva unità e fatti con provenienza, assegna i punteggi
+durante la revisione locale e consolida deterministicamente in Python.
+L’incremento 5 resta aperto. Le prove offline WorldBench hanno superato 157 test.
+La qualità reale, la sostenibilità sul piano gratuito per 90 minuti e il formato
+per Persona 3 richiedono ancora verifica. Controllare budget e autorizzazioni prima
+di ogni invio.
 ## AIppunti
 
 **Stato:** questa versione implementa un orchestratore LLM con **tool calling locale**, STT via Groq, estrazione di PDF testuali, generazione Markdown e conversione PDF. Ogni esecuzione conserva il manifest, gli eventi e gli artefatti. Non richiede WorldBench/Evaluator. Il codice non è stato ancora provato contro un account Groq reale: i test offline usano un provider simulato.
