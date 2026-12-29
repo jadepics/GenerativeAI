@@ -22,19 +22,22 @@ Vedi [WorldBench](worldbench/README.md) per risultati, configurazione e comandi.
 - Account Groq con **piano Free** e **API key personale**, creata su https://console.groq.com/keys .
 - Si raccomanda di **non attivare** una carta/piano a pagamento per il progetto a budget zero; l'applicazione non può ispezionare tutte le impostazioni di fatturazione di Groq.
 
-## 1. Installazione su Windows PowerShell
+## 1. Configurare il clone locale
 
-Dalla root del repository, dove si trova `requirements.txt`:
+Dopo il clone o il pull, esegui il programma di configurazione dalla root del repository.
+Su Windows PowerShell:
 
 ```powershell
-py -m venv .venv
-.\.venv\Scripts\python.exe -m pip install -r requirements.txt
-cd aippunti
-if (-not (Test-Path .env)) { Copy-Item .env.example .env }
-notepad .env
+py -3 run_aippunti.py --setup
+notepad aippunti\.env
 ```
 
-Dentro `.env`, sostituisci SOLO il valore di `GROQ_API_KEY`:
+Su macOS e Linux, usa `python3 run_aippunti.py --setup` e apri `aippunti/.env`
+nel tuo editor. La configurazione crea `.venv`, installa le dipendenze
+da `requirements.txt` e crea `aippunti/.env` dal modello se manca. Esegui
+di nuovo `--setup` dopo un aggiornamento di `requirements.txt`.
+
+Dentro `.env`, inserisci il valore di `GROQ_API_KEY`:
 
 ```ini
 GROQ_API_KEY=gsk_LA_TUA_CHIAVE_REALE
@@ -43,14 +46,15 @@ AIPPUNTI_ORCHESTRATOR_MODEL=openai/gpt-oss-120b
 
 Le altre impostazioni possono rimanere quelle proposte in `.env.example`. `GROQ_API_KEY` è un segreto: non condividerla e non pubblicare `.env` su GitHub.
 
-Il comando `pip install -r requirements.txt` installa anche l'SDK ufficiale Groq. L'applicazione gestisce e registra i propri retry.
+Per segmentare MP3 e M4A, installa anche FFmpeg e rendi disponibili
+`ffmpeg` e `ffprobe` nel PATH.
 
 ## 2. Controlla la connessione senza spendere quote di chat
 
-Da `aippunti/`:
+Dalla root del repository:
 
 ```powershell
-..\.venv\Scripts\python.exe check_groq.py
+py -3 run_aippunti.py --check-groq
 ```
 
 Esegue `GET /models` e stampa se i modelli configurati sono elencati nell'account; non avvia completions o trascrizioni. Non garantisce che ci siano quote rimanenti.
@@ -59,17 +63,17 @@ Se il controllo segnala `HTTP 403, errore 1010`, Cloudflare ha bloccato la richi
 
 ## 3. Prima esecuzione
 
-Il file `richiesta.json` è già pronto per il piccolo PDF dimostrativo incluso:
+Il file `aippunti/richiesta.json` è già pronto per il PDF dimostrativo
+incluso. Su Windows, dalla root:
 
 ```powershell
-..\.venv\Scripts\python.exe main.py
+py -3 run_aippunti.py
 ```
 
-Oppure, dalla stessa directory, se le dipendenze sono installate nel Python di default:
-
-```powershell
-python main.py
-```
+Su macOS e Linux, usa `python3 run_aippunti.py`. Il launcher passa alla
+CLI le opzioni come `--resume`, `--request` e `--ask`. Risolvi i percorsi
+relativi di `--request` e `--run` dalla cartella da cui avvii il comando.
+Il comando diretto dalla cartella `aippunti/` continua a essere disponibile.
 
 Dovresti vedere:
 
