@@ -319,11 +319,65 @@ def comparison_key(signature, value):
     return (context, subject, condition, quantity, unit)
 
 
-CATALOG_VERSION = 15
+CATALOG_VERSION = 16
+
+
+def mean_importance(scores):
+    count = len(scores)
+    require(count and all(type(x) is int and 1 <= x <= 5 for x in scores))
+    return (2*sum(scores)+count)//(2*count)
+
+
+def overlap_groups(rows, segments, declared, blocks):
+    groups = defaultdict(list)
+    clauses = defaultdict(set)
+    lines = {(b.source,i):line for b in blocks if b.unit=="line"
+             for i,line in enumerate(b.text.splitlines(),b.first)}
+    for key,row in rows.items():
+        ref = tuple(sorted(row["reference"].items()))
+        clauses[ref].update(re.findall(r"\w+",tidy(row["fact"]["statement"])))
+    for key,row in rows.items():
+        fact = row["fact"]
+        text = tidy(fact["statement"]).rstrip(".")
+        subject, condition, quantity, unit = signature_of(row["context"],fact)[1:]
+        if numeric(fact) is None or any(not x or "?" in x for x in (subject,condition,quantity,unit)):
+            continue
+        if comparison_key(signature_of(condition,fact),numeric(fact)) is None:
+            continue
+        if not all(re.search(r"(?<!\w)"+re.escape(x)+r"(?!\w)",text) for x in (subject,condition)):
+            continue
+        ref = tuple(sorted(row["reference"].items()))
+        groups[ref,text,subject,condition,fact["value"],unit].append(key)
+    matches = {}
+    for identity,group in groups.items():
+        ref,text = identity[:2]
+        # Non ignorare qualificatori che non sono presenti nelle asserzioni alla fonte.
+        contexts = {tidy(rows[key]["context"]) for key in group}
+        if len(contexts)>1:
+            pos = dict(ref)
+            original = lines.get((pos["source"],pos["start"]),"") if pos["unit"]=="line" else ""
+            allowed = clauses[ref] | set(re.findall(r"\w+",original))
+            allowed.update("Dati dati relativi alla sul e una di in".split())
+            if any(set(re.findall(r"\w+",c)) - allowed for c in contexts):
+                continue
+        if len(group)<2 or len({segments[k] for k in group})!=len(group):
+            continue
+        labels = {tidy(rows[key]["fact"]["quantity"]) for key in group}
+        if len(labels)>1:
+            longest = max(labels,key=len)
+            if not all((label==longest or longest.startswith(label+" ")) and
+                       re.search(r"(?<!\w)"+re.escape(label)+r"(?!\w)",text) for label in labels):
+                continue
+        if any(tuple(sorted(pair)) in declared for pair in combinations(group,2)):
+            continue
+        for key in group:
+            matches[key] = group[0]
+    return matches
 
 
 def catalog(data, blocks):
     concepts, gaps, rows = {}, [], {}
+    segments = {}
     occurrences = {}
     declared = set()
     for segment, block, node in leaves(data,blocks,True):
@@ -343,12 +397,14 @@ def catalog(data, blocks):
             content = tuple(sorted((k,v) for k,v in fact.items() if k not in ("start","end")))
             occurrence = (context, content, tuple(sorted(ref.items())))
             # Abbinamento uno a uno tra segmenti, senza fondere ripetizioni interne ambigue.
+            segments[segment+key] = segment
             occurrences[segment+key] = (occurrence, counts[occurrence])
             counts[occurrence] += 1
             rows[segment+key] = dict(context=context, fact=fact, reference=ref, importance=scores[key])
         for pair in node["review"]["conflicts"]:
             declared.add(tuple(sorted((segment+pair["left"],segment+pair["right"]))))
     blocked = {occurrences[x] for pair in declared for x in pair}
+    overlap = overlap_groups(rows,segments,declared,blocks)
     owners, keys = {}, {}
     readings = defaultdict(lambda:defaultdict(set))
     for key,row in rows.items():
@@ -363,6 +419,8 @@ def catalog(data, blocks):
         identity = (signature,claim,value if value is not None else f["value"])
         if occurrences[key] in blocked or any("?" in word for word in signature) or not row["context"].strip("?"):
             identity = ("occurrence", occurrences[key])
+        if key in overlap:
+            identity = ("overlap",overlap[key])
         owner = owners[key] = keys.setdefault(identity,key)
         concept = concepts.setdefault(owner,dict(id=owner,statement=f["statement"],context=row["context"],
                                     references=[],members=[],evidence=[],conflicts=[],importance=5))
@@ -370,7 +428,6 @@ def catalog(data, blocks):
         concept["evidence"].append(row)
         if row["reference"] not in concept["references"]:
             concept["references"].append(row["reference"])
-        concept["importance"] = min(concept["importance"],row["importance"])
         if value is not None:
             comparison = comparison_key(signature, value)
             if comparison is not None:
@@ -385,6 +442,7 @@ def catalog(data, blocks):
         concepts[b]["conflicts"].append(a)
     require(sum(len(c["members"]) for c in concepts.values())==len(rows))
     for concept in concepts.values():
+        concept["importance"] = mean_importance([v["importance"] for v in concept["evidence"]])
         concept["score_disagreement"] = len({v["importance"] for v in concept["evidence"]}) > 1
     return concepts,gaps
 
@@ -414,6 +472,21 @@ def atomic_content(concept):
     return " \u2014 ".join(parts)
 
 
+def check_atomic(run, preview, checks):
+    from .artifacts import write_json
+    seen = set()
+    for item in preview["expected_concepts"]:
+        key = item["id"]
+        if (key in seen or not item["content"].strip() or not item["sources"]
+                or type(item["importance"]) is not int or not 1 <= item["importance"] <= 5):
+            checks.append(dict(id=key, severity="error", reason="ID ripetuto o concetto non valido"))
+        seen.add(key)
+    summary = {level:sum(x["severity"]==level for x in checks)
+               for level in ("info","warning","error")}
+    write_json(run/"atomic_checks.json",dict(projection=3,checks=checks,summary=summary))
+    require(not summary["error"],"Errori strutturali nella proiezione atomica")
+
+
 def export_atomic(result, paths=None, *, checks=None):
     quantities = defaultdict(set)
     if checks is not None:
@@ -421,6 +494,7 @@ def export_atomic(result, paths=None, *, checks=None):
             fact = concept["evidence"][0]["fact"]
             if fact["quantity"] != "?":
                 quantities[tidy(concept["statement"])].add(tidy(fact["quantity"]))
+    seen_text = defaultdict(list)
     items = []
     for i,c in enumerate(result["concepts"],1):
         refs = []
@@ -440,12 +514,22 @@ def export_atomic(result, paths=None, *, checks=None):
             context = tidy(c["context"])
             if len(quantities[tidy(c["statement"])]) > 1:
                 checks.append(dict(id=f"concept_{i:03d}", catalog_id=c["id"],
-                                   reason="Statement identico per grandezze diverse: verificare atomicità"))
-            if context not in tidy(text):
+                                   severity="warning", reason="Statement identico per grandezze diverse: verificare atomicità"))
+            else:
+                seen_text[tidy(text)].append((i,c["id"]))
+            contexts = list(dict.fromkeys([context]+[tidy(e["context"]) for e in c["evidence"] if "context" in e]))
+            uncovered = [label for label in contexts if label not in tidy(text)]
+            if uncovered:
                 checks.append(dict(id=f"concept_{i:03d}", catalog_id=c["id"],
-                                   reason="Controllare autonomia e qualificatori nel catalogo originale"))
+                                   severity="info", contexts=uncovered, reason="Controllare autonomia e qualificatori nel catalogo originale"))
         items.append(dict(id=f"concept_{i:03d}", content=text,
                           importance=c["importance"],sources=refs))
+    if checks is not None:
+        for group in seen_text.values():
+            if len(group)>1:
+                for pos,original in group:
+                    checks.append(dict(id=f"concept_{pos:03d}",catalog_id=original,
+                                       severity="warning",reason="Contenuto ripetuto: verificare provenienza"))
     behavior = [dict(id=f"behavior_{i:03d}", description=b) for i,b in enumerate(result["expected"],1)]
     return dict(scenario_id=result["scenario"],reference_transcript="reference_transcript.txt"
                 if result["transcript"] else None, expected_concepts=items, expected_behavior=behavior)

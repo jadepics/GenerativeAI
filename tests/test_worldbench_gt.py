@@ -1134,6 +1134,51 @@ class GroundTests(unittest.TestCase):
         blocks[1] = Evidence(0,"page",3,4,pdf=b"second")
         self.assertEqual(len(catalog(dict(segments=segments),blocks)[0]),2)
 
+    def test_overlap_conservative_catalog(self):
+        from worldbench.gt_sources import Evidence
+        from worldbench.gt_segments import catalog, mean_importance
+        from itertools import permutations
+        for scores,expected in [([3,3],3),([3,4],4),([3,5],4),([2,5],4),([4,5],5),([1,1,5],2)]:
+            for perm in permutations(scores):
+                self.assertEqual(mean_importance(perm),expected)
+        text="In prova X il carrello ha massa iniziale 1 kg."
+        def pair(extra=None,ctx="prova X.",source=0,repeat=False,line=2):
+            nodes=[]
+            for n in range(2):
+                fact=dict(sample(text,2),subject="carrello",condition="prova X",quantity="massa iniziale")
+                if n:
+                    fact.update(start=line,end=line)
+                    fact.update(extra or {})
+                facts=[fact,fact] if repeat and n else [fact]
+                proposal=dict(units=[dict(context=ctx if n else "prova X",facts=facts)],gaps=[])
+                review=dict(scores=[dict(id=f"U0F{i}",importance=3+n) for i in range(len(facts))],
+                            issues=[],conflicts=[])
+                nodes.append(dict(proposal=proposal,review=review))
+            return catalog(dict(segments=nodes),[Evidence(0,"line",1,2,""),Evidence(source,"line",2,3,"")])[0]
+        self.assertEqual(len(pair()),1)
+        self.assertEqual(len(pair(dict(quantity="massa"))),1)
+        for option in [dict(source=1),dict(line=3),dict(ctx="prova X a caldo"),
+                       dict(extra=dict(condition="prova B")),dict(extra=dict(subject="carrello B")),
+                       dict(extra=dict(value="2")),dict(extra=dict(measure="g")),
+                       dict(extra=dict(quantity="pressione")),dict(extra=dict(statement=text+" Extra"))]:
+            self.assertEqual(len(pair(**option)),2)
+        self.assertEqual(sum(len(x["members"]) for x in pair(repeat=True).values()),3)
+        self.assertGreaterEqual(len(pair(repeat=True)),2)
+
+    def test_atomic_private_categories(self):
+        from worldbench.gt_segments import check_atomic, Invalid
+        from worldbench.artifacts import read_json
+        with TemporaryDirectory() as tmp:
+            sample_item = dict(id="x",content="A",importance=3,sources=[{}])
+            checks = [dict(id="x",severity=s,reason="controllo") for s in ("info","warning")]
+            check_atomic(Path(tmp),dict(expected_concepts=[sample_item]),checks)
+            self.assertEqual(read_json(Path(tmp)/"atomic_checks.json")["summary"],
+                             dict(info=1,warning=1,error=0))
+        with TemporaryDirectory() as tmp:
+            with self.assertRaises(Invalid):
+                check_atomic(Path(tmp),dict(expected_concepts=[sample_item,sample_item]),[])
+            self.assertEqual(read_json(Path(tmp)/"atomic_checks.json")["summary"]["error"],1)
+
     def test_overlap_occurrences(self):
         from worldbench.gt_segments import catalog
         from worldbench.gt_sources import Evidence
@@ -1162,7 +1207,7 @@ class GroundTests(unittest.TestCase):
             self.assertEqual(len(item["references"]),1)
             self.assertEqual(item["members"],["S0_U0F0","S1_U0F0"])
             self.assertEqual([x["importance"] for x in item["evidence"]],[5,2])
-            self.assertEqual(item["importance"],2)
+            self.assertEqual(item["importance"],4)
             self.assertTrue(item["score_disagreement"])
         for options in (dict(source=1),dict(line=3),dict(context="altro")):
             self.assertEqual(len(run(unknown,unknown,**options)),2)
@@ -1190,7 +1235,7 @@ class GroundTests(unittest.TestCase):
         self.assertEqual(len(concepts),7)
         first=concepts["S0_U0F0"]
         self.assertEqual(len(first["evidence"]),2)
-        self.assertEqual(first["importance"],1)
+        self.assertEqual(first["importance"],3)
         self.assertTrue(first["score_disagreement"])
         self.assertEqual(first["conflicts"],["S0_U0F2"])
         self.assertEqual(concepts["S0_U0F2"]["conflicts"],[first["id"]])
@@ -1325,7 +1370,7 @@ class GroundTests(unittest.TestCase):
         item=next(iter(result.values()))
         self.assertEqual(len(item["evidence"]),2)
         self.assertEqual(len(item["references"]),1)
-        self.assertEqual(item["importance"],2)
+        self.assertEqual(item["importance"],4)
         self.assertTrue(item["score_disagreement"])
 
     def test_disabled_global_tasks(self):
@@ -1476,7 +1521,7 @@ class GroundTests(unittest.TestCase):
         path=preliminary(self.prepared,self.settings,provider=self.llm)
         preview=read_json(path.parent/"atomic_preview.json")
         notes = read_json(path.parent/"atomic_checks.json")
-        self.assertEqual(notes["projection"],2)
+        self.assertEqual(notes["projection"],3)
         self.assertTrue(notes["checks"])
         self.assertTrue(set(n["catalog_id"] for n in notes["checks"]) <=
                         {c["id"] for c in read_json(path.parent/"catalog.json")["concepts"]})

@@ -14,7 +14,7 @@ from .gt_protocol import (ANALYSIS, CHECK, LOCAL, MERGE, REVIEW, RULE, TASKS, In
                           Session, digest, publish, recover, require, structure)
 from .interpretation import ProviderError
 from .materials import PreparedMaterials
-from .gt_segments import CATALOG_VERSION, DENSITY_LIMIT, EXTRACTION_PER_POINT, adaptive, weight, forecast, REVIEW as SEGMENT_REVIEW, EXTRACT, AUDIT, FIX, INSTRUCTIONS, catalog, export_atomic, generate, leaves
+from .gt_segments import check_atomic, CATALOG_VERSION, DENSITY_LIMIT, EXTRACTION_PER_POINT, adaptive, weight, forecast, REVIEW as SEGMENT_REVIEW, EXTRACT, AUDIT, FIX, INSTRUCTIONS, catalog, export_atomic, generate, leaves
 
 
 def local_check(data, block):
@@ -278,7 +278,7 @@ def _preliminary(prepared: PreparedMaterials, settings: Settings, *, provider=No
             source["file"] = Path(binding["file"]).name
         result["atomic_compatibility"] = "pending_person3"
         result["confidence_limits"] = ["same_model", "local_semantic_review", "no_science_check"]
-        result["score_policy"] = "minimum_keep_all"
+        result["score_policy"] = "mean_half_up_keep_all"
         result["segment_map"] = [dict(source=b.source,unit=b.unit,first=b.first,last=b.last,
                                    overlap=bool(i and blocks[i-1].source==b.source and
                                    blocks[i-1].unit==b.unit and blocks[i-1].last>=b.first))
@@ -297,8 +297,9 @@ def _preliminary(prepared: PreparedMaterials, settings: Settings, *, provider=No
             prepared.directory / "private" / f"source_{src['index']:03d}" / src["file"], run)).as_posix()
             for src in sources if src["role"]=="document"}
         checks = []
-        write_json(run / "atomic_preview.json", export_atomic(result, bindings, checks=checks))
-        write_json(run / "atomic_checks.json", dict(projection=2, checks=checks))
+        preview = export_atomic(result, bindings, checks=checks)
+        check_atomic(run,preview,checks)
+        write_json(run / "atomic_preview.json", preview)
         if transcripts:
             with (run / "reference_transcript.txt").open("x", encoding="utf8", newline="") as stream:
                 stream.write("\n".join(t["text"] for t in transcripts))

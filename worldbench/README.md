@@ -386,7 +386,7 @@ estimate = preliminary(prepared, settings, estimate_only=True)
 
 ### Procedura corrente — GT segmentata
 
-**Incremento 5 aperto.** Il Test 3 ha evidenziato il limite del consolidamento globale.
+**Antecedente storico alla chiusura.** Il Test 3 ha evidenziato il limite del consolidamento globale.
 Questa revisione segue le otto decisioni approvate. Il percorso di produzione è unico.
 Il codice diagnostico delle coppie e il laboratorio restano separati. Test 1, 2A e 2B
 precedenti non validano questa versione. Nessun aggiornamento dello schema condiviso.
@@ -449,7 +449,19 @@ path = preliminary(prepared, Settings(), estimate_only=True)
    la firma completa. Restano possibili omissioni con parafrasi, unità implicite o
    valori non letterali e falsi positivi per condizioni implicite o metadati errati.
    Le revisioni e le estrazioni mantengono le identità precedenti.
-   In caso di voto discordante si usa il minimo conservando tutti i voti e la discordanza.
+   Dal catalogo 16: media di tutti i voti originali con metà arrotondata verso l'alto.
+   Evidenze, ID, voti e discordanza conservati. Convenzione di Persona 2, senza validità
+   didattica implicita. Sulle sovrapposizioni ammettiamo anche fatti numerici con stessa
+   fonte, coordinate assolute, soggetto e condizione espliciti nello stesso statement,
+   valore e unità compatibili. Le etichette diverse devono essere l'una l'estensione
+   letterale dell'altra e comparire nella frase. Contesti diversi richiedono riscontro
+   lessicale locale. In caso di ripetizione ambigua nello stesso segmento non estendere
+   la fusione. Nessun dizionario di sinonimi. La verifica lessicale non prova identità
+   semantica generale. Il record privato conserva anche i contesti di ciascuna evidenza.
+   La diagnostica privata 3 riepiloga info (contesto da verificare), warning (possibili
+   duplicati o atomicità dubbia), error (violazione strutturale, impedisce la pubblicazione
+   del record completo). L'assenza di warning non convalida la semantica. Il formato della
+   preview è invariato. Le versioni 15 e 2 citate sotto sono storiche.
    Dichiarazioni incompatibili restano separate. I conflitti segnalati localmente e
    le misure decimali esatte discordanti sulla stessa firma completa generano collegamenti
    reciproci. Il numero di coppie risultanti può crescere quando molte misure incompatibili
@@ -575,7 +587,7 @@ ciascuno. Nessuna anomalia strutturale, correzione o suddivisione. Nella densa l
 ripetizioni numeriche in quantity sono passate da 48 a zero. Ordinaria 12153 token
 noti inclusa la sola revisione ripresa (6492), escluso il 503 di consumo ignoto.
 Densa 11303. Voti interni presenti per tutti gli ID. Qualità dei voti, consolidamento
-tra fonti e lezioni intere rimangono da verificare. Incremento 5 aperto.
+tra fonti e lezioni intere rimangono da verificare. Stato storico precedente alla chiusura.
 
 Nei fatti privati subject identifica l'entità, condition le condizioni, quantity il nome
 della grandezza, value il decimale esatto e measure l'unità originale. Per esempio
@@ -787,3 +799,26 @@ consenso. Il grant è versionato e validato con lo stesso meccanismo storico. El
 APPROVE e CEILINGS prima dell’esecuzione, mantenere i limiti di processo autorizzati.
 Per retry e invii controlli e prenotazioni restano quelli del monitor. Mai aumentare
 automaticamente o riportare margine già consumato.
+
+### Chiusura approvata dell’incremento 5 — 29 dicembre 2026
+
+Persona 2 ha approvato la chiusura dell'incremento 5 nel perimetro della GT preliminare
+testuale sintetica. Incrementi 1–5 conclusi. Nel Test 3 ricostruito offline i 720 fatti
+attesi corrispondono a 720 concetti distinti esportati. Copertura e precisione rispetto
+alla fonte 100%, zero omissioni, fatti privi di supporto o duplicati residui. Conservate
+732 evidenze, riusati 38 checkpoint, integrità storica preservata. Suite WorldBench
+185/185 superati nella validazione conclusiva. Zero chiamate API per la ricostruzione.
+
+La durata di 30 minuti è nominale per lo script sintetico. Il WAV offline dura 4,75 s.
+Rimangono da dimostrare la generalizzazione a lezioni reali, PDF complessi e contenuti
+semanticamente articolati e la deduplicazione semantica generale. La qualità didattica
+delle importanze manca di validazione indipendente. La GT resta preliminare. Verifica
+scientifica e interoperabilità definitiva con Evaluator restano aperte. Questi limiti
+sono accettati nel perimetro di chiusura.
+
+Incremento 6 in progettazione, implementazione non avviata. Provider di ricerca aperto.
+
+Persona 2 ha confermato il consolidamento lessicale prudenziale nelle sovrapposizioni,
+la media dei voti originali con metà verso l’alto e la diagnostica privata info, warning,
+error con blocco per errori strutturali accertati. Accettate la versione privata separata
+in reconstructions e la soppressione degli avvisi ridondanti. Restano invariati i contratti.
