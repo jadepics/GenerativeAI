@@ -214,7 +214,60 @@ class RunStore:
         self._write_manifest()
 
 
-def execute(request_file: Path, policy: Policy, gateway: Any = None) -> tuple[Path, str]:
+def run_artifacts(output_dir: Path, kind: str):
+    """Legge snapshot dei manifest. Gli artefatti registrati sono immutabili."""
+    manifests = []
+    for path in output_dir.glob("run_*/run.json"):
+        try:
+            if path.resolve() != path:
+                continue
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, RuntimeError):
+            continue
+        if (isinstance(data, dict) and data.get("run_id") == path.parent.name
+                and data.get("status") in ("running", "completed", "partial", "failed", "cancelled")
+                and isinstance(data.get("started_at"), str) and isinstance(data.get("artifacts"), list)):
+            manifests.append((data["started_at"], path.parent, data["artifacts"]))
+
+    for _, folder, entries in sorted(manifests, key=lambda manifest: manifest[:2], reverse=True):
+        for entry in reversed(entries):
+            if isinstance(entry, dict) and entry.get("type") == kind:
+                yield folder, entry
+
+
+def find_transcriptions(output_dir: Path, hashes: set[str],
+                        models: tuple[str, ...]) -> dict[str, tuple[dict, str, str]]:
+    """Seleziona le trascrizioni originali già registrate e compatibili."""
+    found = {}
+    pending = set(hashes)
+    for folder, entry in run_artifacts(output_dir, "raw_transcription"):
+        if entry.get("reused_from"):
+            continue
+        relative = entry.get("path")
+        if not isinstance(relative, str) or not re.fullmatch(r"artifacts/stt_\d+\.json", relative):
+            continue
+        path = folder / relative
+        try:
+            if path.resolve() != path:
+                continue
+            data = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, RuntimeError):
+            continue
+        if not isinstance(data, dict) or data.get("model") not in models:
+            continue
+        digest = data.get("source_sha256")
+        response = data.get("provider_response")
+        text = response.get("text") if isinstance(response, dict) else None
+        if isinstance(digest, str) and digest in pending and isinstance(text, str) and text.strip():
+            found[digest] = (data, folder.name, relative)
+            pending.remove(digest)
+            if not pending:
+                return found
+    return found
+
+
+def execute(request_file: Path, policy: Policy, gateway: Any = None, *,
+            resume: bool = False) -> tuple[Path, str]:
     """Entry point backend; il gateway finto consente test senza chiamate API."""
     try:
         request = load_request(request_file, policy)
@@ -232,7 +285,7 @@ def execute(request_file: Path, policy: Policy, gateway: Any = None) -> tuple[Pa
     try:
         from .engine import Engine
         engine = Engine(request, policy.app_dir, run, gateway=gateway)
-        status = engine.run()
+        status = engine.resume_from_transcriptions() if resume else engine.run()
         if status not in {"completed", "partial", "failed"}:
             raise RuntimeError("Stato dell'engine non valido")
         run.finish(status, engine.last_error)

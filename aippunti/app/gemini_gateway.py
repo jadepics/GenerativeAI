@@ -1,4 +1,4 @@
-"""Client della Gemini Developer API per il generatore degli appunti."""
+"""Client della Gemini Developer API per orchestrazione e appunti."""
 import os
 
 import httpx
@@ -13,18 +13,21 @@ class GeminiNotesGateway:
             raise ProviderError("GEMINI_API_KEY assente in aippunti/.env")
         self.timeout = timeout
 
-    def generate(self, *, model: str, instructions: str, source_text: str,
-                 max_tokens: int) -> dict:
+    def chat(self, *, model: str, messages: list[dict], tools: list[dict],
+             max_tokens: int) -> dict:
+        # L'endpoint ufficiale compatibile conserva il protocollo tool calling della v2.
+        return self._post(
+            "openai/chat/completions",
+            {"Authorization": f"Bearer {self.api_key}"},
+            {"model": model, "messages": messages, "tools": tools, "tool_choice": "auto",
+             "max_completion_tokens": max_tokens, "reasoning_effort": "low"},
+        )
+
+    def _post(self, endpoint: str, headers: dict, body: dict) -> dict:
         try:
             response = httpx.post(
-                f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
-                headers={"x-goog-api-key": self.api_key},
-                json={
-                    "systemInstruction": {"parts": [{"text": instructions}]},
-                    "contents": [{"role": "user", "parts": [{"text": source_text}]}],
-                    "generationConfig": {"maxOutputTokens": max_tokens},
-                },
-                timeout=self.timeout,
+                f"https://generativelanguage.googleapis.com/v1beta/{endpoint}",
+                headers=headers, json=body, timeout=self.timeout,
             )
         except httpx.RequestError as exc:
             raise ProviderError(f"Errore di rete verso Gemini: {type(exc).__name__}") from None
@@ -33,6 +36,24 @@ class GeminiNotesGateway:
             raise ProviderError(f"{message} (HTTP {response.status_code})", status_code=response.status_code)
         try:
             data = response.json()
+        except ValueError:
+            raise ProviderError("Risposta Gemini non JSON") from None
+        if not isinstance(data, dict):
+            raise ProviderError("Risposta Gemini non valida")
+        return data
+
+    def generate(self, *, model: str, instructions: str, source_text: str,
+                 max_tokens: int) -> dict:
+        data = self._post(
+            f"models/{model}:generateContent",
+            {"x-goog-api-key": self.api_key},
+            {
+                "systemInstruction": {"parts": [{"text": instructions}]},
+                "contents": [{"role": "user", "parts": [{"text": source_text}]}],
+                "generationConfig": {"maxOutputTokens": max_tokens},
+            },
+        )
+        try:
             candidate = (data.get("candidates") or [{}])[0]
             parts = (candidate.get("content") or {}).get("parts", [])
             content = "".join(part.get("text", "") for part in parts if not part.get("thought"))

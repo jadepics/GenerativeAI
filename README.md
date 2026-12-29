@@ -94,6 +94,60 @@ Per usare un audio, copia un file MP3 nella cartella `aippunti/materials/` e cam
 
 ## 4. Come funziona l'orchestratore
 
+Per una prova con Gemini come orchestratore e Groq come generatore degli appunti,
+configura `AIPPUNTI_ORCHESTRATOR_PROVIDER=gemini` e `AIPPUNTI_NOTES_PROVIDER=groq`.
+Usa una chiave `GEMINI_API_KEY` associata a un progetto Free Tier. Gemini usa
+`gemini-3.1-flash-lite` per scegliere i tool. Groq gestisce la generazione
+degli appunti e Whisper se la richiesta contiene audio. Conta le chiamate e i
+token per `purpose` e `provider` in `events.jsonl`. Esegui `main.py` per
+misurare l'orchestrazione. Con `--resume` il controller riusa le trascrizioni
+e passa direttamente al generatore configurato.
+
+### Confrontare Groq e Cloudflare con la stessa trascrizione
+
+In Cloudflare Workers AI, usa un account sul piano Workers Free. Nella
+sezione **Use REST API** copia l'Account ID e crea il token con il modello
+**Workers AI API Token**. Aggiungi al file locale `aippunti/.env`
+`CLOUDFLARE_ACCOUNT_ID` e `CLOUDFLARE_API_TOKEN`.
+[Configurazione REST](https://developers.cloudflare.com/workers-ai/get-started/rest-api/) ·
+[Quota Workers Free](https://developers.cloudflare.com/workers-ai/platform/pricing/)
+
+Dalla cartella `aippunti`, lancia le due prove con lo stesso JSON che
+punta all'audio già trascritto e alla stessa directory dei risultati:
+
+```powershell
+$env:AIPPUNTI_NOTES_PROVIDER = 'groq'
+..\.venv\Scripts\python.exe main.py --request .\richiesta.json --resume
+
+$env:AIPPUNTI_NOTES_PROVIDER = 'cloudflare'
+..\.venv\Scripts\python.exe main.py --request .\richiesta.json --resume
+```
+
+Il generatore Cloudflare usa `@cf/openai/gpt-oss-120b`. Per confrontarlo
+con Groq sullo stesso modello di base, usa una trascrizione breve e una
+richiesta senza modelli imposti. Con le impostazioni del catalogo, Groq
+seleziona `openai/gpt-oss-120b` per quella ripresa. Ogni esecuzione crea
+una nuova cartella. In `run.json`, controlla che `reused_from` punti alla
+stessa trascrizione. Confronta gli appunti in `notes.md` e i tempi e token
+in `events.jsonl`. Il consumo di Neurons è visibile nella dashboard
+Cloudflare.
+
+### Fare domande su una lezione già elaborata
+
+Usa `--ask` con `--run`, indicando una cartella della run o il suo
+`run.json`. La ricerca testuale avviene in locale sulle pagine estratte
+e sui segmenti audio con timestamp. AIppunti invia al generatore configurato
+per gli appunti soltanto i passaggi selezionati e la domanda. I riferimenti
+a file, pagina e intervallo audio vengono ricavati dagli artefatti della run.
+
+```powershell
+..\.venv\Scripts\python.exe main.py --run .\results\run_ID --ask "Qual è la strategia LRU?"
+```
+
+Aggiungi `--retrieve-only` per ispezionare i passaggi selezionati senza
+chiamate API. Il comando legge gli artefatti della lezione e stampa
+risposta e fonti nel terminale.
+
 L'orchestratore utilizza il modello configurato **esternamente** con `AIPPUNTI_ORCHESTRATOR_MODEL` (default: `openai/gpt-oss-120b`). Ad ogni iterazione può richiamare:
 
 | Tool | Funzione |
@@ -123,10 +177,27 @@ La V2 riconosce le forme `usa/utilizza/impiega/scegli il modello ID per la trasc
 - **Budget**: applicazione configurata per provider Groq e modelli limitati nel catalogo. Non compra crediti né effettua upgrade. **Non può garantire 0 € da sola se l'account è a pagamento**: mantenere attivo il Free Tier senza upgrade.
 - **Isolamento**: allowlist degli input in `aippunti/materials/` e degli output in `aippunti/results/`, con controllo sui percorsi risolti. Non è isolamento di processo/OS: usare permessi separati o container con mount limitati per impedirne fisicamente l'accesso a Ground Truth.
 - **Dati**: per STT l'audio originale viene inviato a Groq; per la generazione delle note viene inviato il testo estratto. Non caricare materiali sensibili senza autorizzazione.
-- **Audio**: V2 limita singoli file STT a **25 MB**. Audio lunghi/chunking, rumore, diarizzazione, formati meno comuni non sono ancora trattati in modo avanzato.
+- **Audio lungo**: AIppunti divide localmente gli audio sopra
+  `AIPPUNTI_AUDIO_SEGMENT_SECONDS` (300 secondi per default) o sopra il
+  limite di upload. Ogni segmento deve rientrare nel limite locale di
+  25 MiB. Per MP3 e M4A, aggiungi `ffmpeg` e `ffprobe` al PATH.
+  La suddivisione dei WAV PCM usa la libreria standard di Python.
+  `run.json` registra il piano e i file `stt_segment_*.json` con il risultato
+  grezzo di Whisper, il modello e i tempi nell'audio originale. La
+  trascrizione completa in `stt_*.json` conserva i tempi assoluti per il RAG.
+  Dopo un errore, rilancia `main.py --resume` con la stessa richiesta e
+  la stessa durata dei segmenti. AIppunti carica solo i segmenti mancanti
+  per il piano e il modello compatibili.
 - **PDF in input**: soltanto PDF con testo selezionabile, nessun OCR, immagini o diagrammi.
 - **PDF in output**: titoli, paragrafi, elenchi e blocchi di codice; formule LaTeX, tabelle complesse e immagini non hanno supporto fedele in questa versione.
-- **Testo lungo**: generazione appunti limitata per default a **11.000 caratteri** complessivi, senza troncamento silenzioso. La segmentazione gerarchica è in programma.
+- **Testo lungo**: sopra `AIPPUNTI_MAX_SOURCE_CHARS` (11.000 caratteri per
+  impostazione predefinita), AIppunti divide il testo di ciascuna fonte in
+  blocchi. Salva ogni risultato in `artifacts/notes_checkpoint_NNNN.md` e
+  registra origine, modello e impronta in `run.json`. Usa `--resume` con
+  la stessa richiesta e lo stesso provider per proseguire dai blocchi
+  compatibili. Se gli appunti dei blocchi rientrano nel limite, AIppunti
+  li unifica con il modello. Se lo superano, li assembla localmente in
+  ordine. La soglia si applica al testo dopo l'estrazione o la trascrizione.
 - **Retry**: massimo un retry per errori HTTP 500/502/503/504; per HTTP 429 si segnala il limite, senza attesa lunga né acquisti.
 - **Limiti globali**: numero massimo di iterazioni, tool call e chiamate API configurabile esternamente via `.env`. Nessun ciclo senza limite.
 - **Compatibilità**: su Windows e Linux i font PDF si appoggiano a quelli già presenti nel sistema. Non vengono distribuiti file di font.

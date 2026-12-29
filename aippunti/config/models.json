@@ -1,5 +1,8 @@
 {
   "provider": "groq",
+  "gemini_orchestrator_model": "gemini-3.1-flash-lite",
+  "gemini_notes_models": ["gemini-3.1-flash-lite"],
+  "cloudflare_notes_models": ["@cf/openai/gpt-oss-120b"],
   "notes_models": [
     "openai/gpt-oss-120b",
     "openai/gpt-oss-20b"
