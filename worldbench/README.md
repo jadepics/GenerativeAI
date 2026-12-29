@@ -139,6 +139,36 @@ prepara i materiali. Può chiamare Gemini e Azure. `regenerate_interpretation=Tr
 crea una nuova versione, `regenerate_audio=True` forza separatamente la sintesi.
 `private/interpretation_origin.json` identifica versione e riuso nella preparazione.
 
+### Eseguire uno scenario con AIppunti
+
+Dalla root del repository, prepara l'ambiente di AIppunti con
+`py -3 run_aippunti.py --setup`. L'interprete con cui esegui WorldBench
+deve avere anche le dipendenze in `worldbench/requirements.txt`.
+Per una prova reale configura le credenziali e i piani gratuiti nei
+rispettivi `.env`.
+
+```powershell
+.\.venv\Scripts\python.exe -m pip install -r worldbench\requirements.txt
+.\.venv\Scripts\python.exe -m worldbench.run_scenario .\scenario.json
+```
+
+Il comando interpreta lo scenario, prepara i materiali e avvia la CLI
+di AIppunti con una richiesta che contiene il messaggio pubblico, i percorsi
+degli allegati preparati e la directory di output. La CLI riceve come radice
+autorizzata per gli allegati soltanto la directory `attachments/` della
+preparazione. Interpretazione privata e Ground Truth restano nelle directory
+di WorldBench.
+
+In `WORLDBENCH_DATA_ROOT/handoffs/<id>/` trovi `richiesta.json`, gli output
+di AIppunti e `handoff.json` con ID dello scenario, preparazione, codice
+di uscita, `run_id` e percorso del manifest AIppunti quando disponibile.
+
+Per verificare il flusso misto con provider simulati:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p test_worldbench_handoff.py -v
+```
+
 ### Validazione reale Gemini — incremento 4 concluso
 
 Il vecchio prompt ha superato 5 scenari su 6 in 7 chiamate. Nel caso 6 Gemini ha attribuito a WorldBench la difficoltà intenzionale di AIppunti, prima come `unsupported` e poi come `contradictory` in una seconda esecuzione manuale. Una regola di precedenza, due esempi contrapposti e un controllo finale nel prompt hanno chiarito la distinzione. Modello e validazione Python invariati. Nuovo prompt: 6 scenari superati su 6 in 6 chiamate. Due riusi osservati complessivamente con zero tentativi di generazione.
