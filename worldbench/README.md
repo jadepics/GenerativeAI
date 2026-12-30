@@ -852,3 +852,42 @@ Persona 2 ha confermato il consolidamento lessicale prudenziale nelle sovrapposi
 la media dei voti originali con metà verso l’alto e la diagnostica privata info, warning,
 error con blocco per errori strutturali accertati. Accettate la versione privata separata
 in reconstructions e la soppressione degli avvisi ridondanti. Restano invariati i contratti.
+
+## Incremento 6A — verifica scientifica privata
+
+La generazione preliminare termina ancora con `scientific_check=not_performed`.
+Per controllare una versione salvata, il punto di ingresso interno è
+`worldbench.gt_science.verify_science`. Il coordinatore non gestisce le singole ricerche.
+Non esiste ancora un comando per invii reali. Il provider di ricerca resta da scegliere.
+
+- Passare il Path privato `ground_truth/runs/<versione>/complete.json` con il suo
+  marcatore sha256, Gemini con la relativa configurazione, un Monitor con registro
+  e limiti autorizzati e un oggetto Search. Nessuna estrazione da ripetere.
+- `explicit` e `intentional` sono ID di concetti già identificati dallo sperimentatore.
+  Gemini esamina tutto il catalogo. Python aggiunge conflitti, ID indicati e importanza
+  5 verificabile o dubbia. Con `full=True` seleziona tutti. Un escluso resta not_verified.
+- Search espone `identity` (nome, versione, opzioni pubbliche senza segreti) e
+  `search(query)` con `error` vuoto in caso di successo e `results` elenco di URL
+  (`url`), titolo (`title`), testo (`text`) e dizionario `metadata`. Segnalare i
+  guasti con error o eccezione. Una risposta vuota valida è distinta da un guasto.
+  Nessun adattatore simulato nell'applicazione.
+- Una query può coprire più ID. Ogni giro esamina insieme fonti ed esiti, con
+  motivazioni separate. Solo fonti accepted citabili. rejected e uncertain restano
+  tracciate. Esiti supported, contradicted, partially_supported, inconclusive e
+  not_verified. Gli approfondimenti motivati riaprono solo gli ID interessati.
+  Le posizioni e le proposte di rettifica restano separate dall'originale.
+- `ground_truth/science/versions` contiene versioni private con originale, motivi,
+  ricerche, fonti, evidenze condivise ed esiti. Solo complete.json con digest valido
+  indica completamento. Verifica umana facoltativa sugli artefatti. Nessun inoltro
+  ad AIppunti o cambiamento della preview per Evaluator.
+- Cache privata comune per contenuto. Ripetere con gli stessi parametri e lo stesso
+  `refresh` per recuperare le operazioni valide. Un nuovo identificativo esplicito
+  forza nuove acquisizioni mantenendo lo storico. Nessuna scadenza automatica.
+  `search_limit` conta i tentativi nel gruppo di cache, anche falliti, su tutti
+  gli scenari. Se omesso manca un tetto locale per la ricerca. Il monitor Gemini
+  continua a usare il proprio registro. Dopo una pausa controllare disponibilità,
+  limiti e autorizzazioni prima di riprendere.
+
+Prima dell'uso reale definire condizioni di conservazione, quote, invio di dati
+privati, adattatore, gestione delle dimensioni e validazione sperimentale.
+Test mirati offline dalla root con `python -B -m unittest discover -s tests -p test_worldbench_science.py`.
