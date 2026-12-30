@@ -10,7 +10,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .cloudflare_gateway import CloudflareNotesGateway
-from .engine import Settings
 from .foundation import Policy
 from .gemini_gateway import GeminiNotesGateway
 from .groq_gateway import GroqGateway
@@ -48,6 +47,8 @@ class Passage:
     def citation(self) -> str:
         if self.page is not None:
             return f"{self.source}, p. {self.page}"
+        if self.interval is None:
+            return self.source
         start, end = self.interval
         return f"{self.source}, {_clock(math.floor(start))}–{_clock(math.ceil(end))}"
 
@@ -112,6 +113,28 @@ def _audio_passages(source: str, data: dict):
             yield Passage(source, block, interval=(start, end))
 
 
+def artifact_passages(folder: Path, relative: str, source_id: str, source: str, kind: str, *,
+                      allow_untimed: bool = False) -> list[Passage]:
+    prefix = SOURCE_ARTIFACTS[kind]
+    if not isinstance(relative, str) or not re.fullmatch(rf"artifacts/{prefix}_\d+\.json", relative):
+        raise QuestionError("Percorso di un artefatto sorgente non valido")
+    artifact = folder / relative
+    if artifact.resolve() != artifact:
+        raise QuestionError("Artefatto sorgente fuori dalla cartella autorizzata")
+    data = _json_object(artifact)
+    if data.get("source_id") != source_id:
+        raise QuestionError(f"Identificativo sorgente incoerente in {artifact.name}")
+    if prefix == "document":
+        return list(_pdf_passages(source, data))
+    passages = list(_audio_passages(source, data))
+    if not passages and allow_untimed:
+        response = data.get("provider_response")
+        text = response.get("text") if isinstance(response, dict) else None
+        if isinstance(text, str) and text.strip():
+            return [Passage(source, block) for block in split_text(text.strip(), PASSAGE_LIMIT)]
+    return passages
+
+
 def lecture_passages(policy: Policy, run: Path) -> list[Passage]:
     path = run.expanduser().resolve()
     folder = path.parent if path.name == "run.json" else path
@@ -139,21 +162,10 @@ def lecture_passages(policy: Policy, run: Path) -> list[Passage]:
 
     passages = []
     for source_id, entry in sorted(latest.items()):
-        prefix = SOURCE_ARTIFACTS[entry["type"]]
-        relative = entry.get("path")
-        if not isinstance(relative, str) or not re.fullmatch(rf"artifacts/{prefix}_\d+\.json", relative):
-            raise QuestionError("Percorso di un artefatto sorgente non valido")
-        artifact = folder / relative
-        if artifact.resolve() != artifact:
-            raise QuestionError("Artefatto sorgente fuori dalla cartella autorizzata")
-        data = _json_object(artifact)
-        if data.get("source_id") != source_id:
-            raise QuestionError(f"Identificativo sorgente incoerente in {artifact.name}")
         source = names.get(source_id, source_id)
         if name_counts[source] > 1:
             source = f"{source} ({source_id})"
-        convert = _pdf_passages if prefix == "document" else _audio_passages
-        passages.extend(convert(source, data))
+        passages.extend(artifact_passages(folder, entry.get("path"), source_id, source, entry["type"]))
     if not passages:
         raise QuestionError("La run non contiene pagine testuali o segmenti audio con timestamp")
     return passages
@@ -188,6 +200,8 @@ def search_passages(passages: list[Passage], question: str) -> list[Passage]:
 
 
 def ask_lesson(policy: Policy, run: Path, question: str, *, retrieve_only: bool = False) -> str:
+    from .engine import Settings
+
     if not question.strip():
         raise QuestionError("Inserisci una domanda")
     found = search_passages(lecture_passages(policy, run), question)

@@ -24,6 +24,7 @@ from .foundation import InputFile, Request, RunStore, find_transcriptions
 from .gemini_gateway import GeminiNotesGateway
 from .groq_gateway import GroqGateway, ProviderError
 from .notes_blocks import NotesCheckpoints, fingerprint, split_text
+from .notes_review import NotesReviewError, review_notes
 from .text_generation import request_text, response_text
 from .pdf_tools import markdown_to_pdf
 
@@ -66,6 +67,7 @@ class Settings:
     stt_models: tuple[str, ...]
     notes_models: tuple[str, ...]
     notes_provider: str
+    review_model: str | None
     max_steps: int
     max_tool_calls: int
     max_provider_calls: int
@@ -79,10 +81,13 @@ class Settings:
         catalog = json.loads((app_dir / "config" / "models.json").read_text(encoding="utf-8"))
         orchestrator = os.getenv("AIPPUNTI_ORCHESTRATOR_PROVIDER", "groq").strip().lower()
         notes = os.getenv("AIPPUNTI_NOTES_PROVIDER", "groq").strip().lower()
+        review = os.getenv("AIPPUNTI_REVIEW_PROVIDER", "off").strip().lower()
         if orchestrator not in ("groq", "gemini"):
             raise ValueError("Provider dell'orchestratore non valido: usa groq oppure gemini")
         if notes not in ("groq", "gemini", "cloudflare"):
             raise ValueError("Provider degli appunti non valido: usa groq, gemini oppure cloudflare")
+        if review not in ("off", "cloudflare"):
+            raise ValueError("AIPPUNTI_REVIEW_PROVIDER deve essere off oppure cloudflare")
         notes_key = "notes_models" if notes == "groq" else f"{notes}_notes_models"
         notes_models = tuple(catalog.get(notes_key, ()))
         if not notes_models:
@@ -95,6 +100,7 @@ class Settings:
             stt_models=tuple(catalog["stt_models"]),
             notes_models=notes_models,
             notes_provider=notes,
+            review_model=catalog["cloudflare_review_model"] if review == "cloudflare" else None,
             max_steps=_get_int("AIPPUNTI_MAX_AGENT_STEPS", 10, 1, 25),
             max_tool_calls=_get_int("AIPPUNTI_MAX_TOOL_CALLS", 14, 1, 40),
             max_provider_calls=_get_int("AIPPUNTI_MAX_PROVIDER_CALLS", 18, 1, 60),
@@ -174,7 +180,7 @@ class Engine:
         self.forced_models = explicit_model_constraints(request.message, self.settings)
         self._groq_gateway = gateway
         self.cloudflare = (CloudflareNotesGateway(self.settings.timeout)
-                           if self.settings.notes_provider == "cloudflare" else None)
+                           if self.settings.notes_provider == "cloudflare" or self.settings.review_model else None)
         self.sources = {src.source_id: src for src in request.attachments}
         self.processed: dict[str, dict[str, Any]] = {}
         self.notes: str | None = None
@@ -182,6 +188,8 @@ class Engine:
         self.draft_sources: dict[str, str] = {}
         self.note_checkpoints: NotesCheckpoints | None = None
         self.active_notes_model: str | None = None
+        self.review_report: str | None = None
+        self.review_attempted = False
         self.pdf_written = False
         self.provider_calls = 0
         self.tool_calls = 0
@@ -195,6 +203,7 @@ class Engine:
         self.run_store.event("engine_configured", provider="groq", orchestrator_model=self.settings.orchestrator_model,
                              orchestrator_provider=self.settings.orchestrator_provider,
                              notes_provider=self.settings.notes_provider,
+                             review_model=self.settings.review_model,
                              stt_models=list(self.settings.stt_models), notes_models=list(self.settings.notes_models),
                              forced_models=self.forced_models, max_agent_steps=self.settings.max_steps,
                              max_tool_calls=self.settings.max_tool_calls,
@@ -210,8 +219,7 @@ class Engine:
     def gemini(self) -> GeminiNotesGateway:
         return GeminiNotesGateway(self.settings.timeout)
 
-    def _provider(self, purpose: str, model: str, execute, *, provider: str = "groq"):
-        attempts = 2
+    def _provider(self, purpose: str, model: str, execute, *, provider: str = "groq", attempts: int = 2):
         for attempt in range(1, attempts + 1):
             if self.provider_calls >= self.settings.max_provider_calls:
                 raise ToolError("Limite globale di chiamate API raggiunto: nessuna ulteriore chiamata consentita")
@@ -379,6 +387,8 @@ class Engine:
     def _generate_notes(self, model: str) -> dict:
         if self.pdf_written:
             raise ToolError("Il PDF finale esiste già; non si possono sovrascrivere notes.md e appunti.pdf")
+        if self.review_report:
+            raise ToolError("La bozza è già stata revisionata; finalizza il PDF dalla versione revisionata")
         self._model_allowed("notes", model)
         self.active_notes_model = model
         if not self.processed:
@@ -474,6 +484,45 @@ class Engine:
     def _current_source_artifacts(self) -> dict[str, str]:
         return {source_id: f"artifacts/{info['artifact']}" for source_id, info in self.processed.items()}
 
+    def _review_final_draft(self, model: str, draft: str) -> None:
+        if self.review_attempted:
+            raise NotesReviewError("La revisione di questa run è già stata tentata")
+        self.review_attempted = True
+        original = f"artifacts/{self.draft_name}"
+        context = {"provider": "cloudflare", "model": model, "draft": original,
+                   "source_artifacts": self.draft_sources}
+        report_path = "artifacts/notes_review.json"
+        self.run_store.event("notes_review_started", draft=original, model=model)
+
+        def generate(instructions: str, content: str) -> str:
+            result = self._provider("notes_review", model, lambda: request_text(
+                self.cloudflare, provider="cloudflare", model=model, instructions=instructions,
+                user_content=content, max_tokens=2200), provider="cloudflare", attempts=1)
+            return response_text(result)
+
+        try:
+            corrected, report = review_notes(draft, self.run_store.path, self.draft_sources, self.sources,
+                                             self.settings.max_source_chars, generate)
+        except (NotesReviewError, ProviderError, ToolError, ValueError) as exc:
+            self.run_store.save_json("notes_review.json", {**context, "status": "failed", "error": str(exc)},
+                                     "notes_review", metadata=context)
+            self.run_store.event("notes_review_failed", report=report_path)
+            raise NotesReviewError(f"Revisione non completata: {exc}") from None
+
+        if report["status"] == "corrected":
+            name = "notes_corrected.md"
+            self.run_store.save_text(name, corrected, "notes_corrected", metadata={
+                "draft": original, "review_report": report_path, "source_artifacts": self.draft_sources,
+            })
+            report["corrected_draft"] = f"artifacts/{name}"
+            self.notes, self.draft_name = corrected, name
+        self.run_store.save_json("notes_review.json", {**context, **report}, "notes_review",
+                                 metadata={**context, "review_status": report["status"]})
+        self.run_store.event("notes_review_finished", status=report["status"], report=report_path)
+        if report["status"] == "unresolved":
+            raise NotesReviewError("La revisione ha trovato rilievi senza correzione applicabile")
+        self.review_report = report_path
+
     def _render_pdf(self) -> dict:
         if self.pdf_written:
             raise ToolError("appunti.pdf già finalizzato. Non è ammessa la sovrascrittura")
@@ -481,10 +530,15 @@ class Engine:
             raise ToolError("Nessuna bozza di appunti disponibile: chiama generate_notes")
         if self.draft_sources != self._current_source_artifacts():
             raise ToolError("Le fonti sono cambiate dopo la bozza: chiama generate_notes")
+        if self.settings.review_model and not self.review_report:
+            self._review_final_draft(self.settings.review_model, self.notes)
         pdf_data = markdown_to_pdf(self.notes)
-        self.run_store.save_text("notes.md", self.notes, "structured_notes", root=True, metadata={
+        metadata = {
             "draft": f"artifacts/{self.draft_name}", "source_artifacts": self.draft_sources,
-        })
+        }
+        if self.review_report:
+            metadata["review_report"] = self.review_report
+        self.run_store.save_text("notes.md", self.notes, "structured_notes", root=True, metadata=metadata)
         self.run_store.save_bytes("appunti.pdf", pdf_data, "final_pdf", root=True)
         self.pdf_written = True
         return {"markdown": "notes.md", "pdf": "appunti.pdf", "pdf_size_bytes": len(pdf_data)}
@@ -665,7 +719,7 @@ class Engine:
                                          source_id=safe_args.get("source_id"),
                                          duration_ms=round((time.monotonic() - start) * 1000),
                                          output_artifact=output.get("artifact") or output.get("draft") or output.get("pdf"))
-                except ConstraintError:
+                except (ConstraintError, NotesReviewError):
                     # Vincolo non derogabile. Non consentire un modello di fallback.
                     raise
                 except Exception as exc:

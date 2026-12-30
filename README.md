@@ -134,6 +134,28 @@ stessa trascrizione. Confronta gli appunti in `notes.md` e i tempi e token
 in `events.jsonl`. Il consumo di Neurons è visibile nella dashboard
 Cloudflare.
 
+### Revisione della bozza prima del PDF
+
+Per attivarla, imposta `AIPPUNTI_REVIEW_PROVIDER=cloudflare` in
+`aippunti/.env` con le credenziali Workers AI di un account Free.
+Il modello `@cf/openai/gpt-oss-120b` confronta la bozza finale con
+trascrizione e documenti e propone eventuali sostituzioni. AIppunti
+verifica gli ID delle fonti e applica in un solo passaggio le sostituzioni
+con un'occorrenza esatta e univoca. Il provider degli appunti si
+configura separatamente con `AIPPUNTI_NOTES_PROVIDER`.
+
+La run salva `artifacts/notes_review.json` con rilievi, pagine o intervalli
+audio e copertura. Se è stato applicato un intervento, la run conserva la
+bozza originale e `artifacts/notes_corrected.md`. Il manifest collega il
+Markdown finale al rapporto. Se il contesto delle fonti supera la soglia
+configurata, il rapporto indica che la revisione usa passaggi selezionati.
+Una revisione fallita o un rilievo bloccante senza correzione applicabile
+lascia disponibili il rapporto e la bozza per l'ispezione.
+
+La revisione confronta gli appunti con i materiali allegati. Per
+certificare la correttezza scientifica delle fonti servono verifiche
+ulteriori.
+
 ### Fare domande su una lezione già elaborata
 
 Usa `--ask` con `--run`, indicando una cartella della run o il suo
