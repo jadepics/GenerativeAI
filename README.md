@@ -11,7 +11,7 @@ per Persona 3 richiedono ancora verifica. Controllare budget e autorizzazioni pr
 di ogni invio.
 ## AIppunti
 
-**Stato:** questa versione implementa un orchestratore LLM con **tool calling locale**, STT via Groq, estrazione di PDF testuali, generazione Markdown e conversione PDF. Ogni esecuzione conserva il manifest, gli eventi e gli artefatti. Non richiede WorldBench/Evaluator. Il codice non è stato ancora provato contro un account Groq reale: i test offline usano un provider simulato.
+AIppunti v2 usa un orchestratore LLM con **tool calling locale**, trascrive audio con Groq, estrae testo da PDF e genera appunti in Markdown e PDF. La CLI autonoma conserva il manifest, gli eventi e gli artefatti di ogni run. La pipeline è stata provata con Groq. I test locali simulano le risposte dei provider.
 
 ## Requisiti
 
@@ -22,20 +22,25 @@ di ogni invio.
 
 ## 1. Configurare il clone locale
 
-Dopo il clone o il pull, esegui il programma di configurazione dalla root del repository.
-Su Windows PowerShell:
+Dopo il clone o il pull, esegui il setup dalla root del repository. Il setup
+crea `.venv`, installa le dipendenze da `requirements.txt` e copia
+`aippunti/.env.example` in `aippunti/.env` solo al primo avvio. Il file
+`.env` già presente viene conservato anche quando ripeti il setup.
+
+Su Windows PowerShell, prepara l'ambiente e verifica AIppunti con i test locali.
 
 ```powershell
 py -3 run_aippunti.py --setup
-notepad aippunti\.env
+py -3 run_aippunti.py --help
+.\.venv\Scripts\python.exe -B -m unittest tests.test_foundation tests.test_agent tests.test_rag tests.test_notes_review
 ```
 
-Su macOS e Linux, usa `python3 run_aippunti.py --setup` e apri `aippunti/.env`
-nel tuo editor. La configurazione crea `.venv`, installa le dipendenze
-da `requirements.txt` e crea `aippunti/.env` dal modello se manca. Esegui
-di nuovo `--setup` dopo un aggiornamento di `requirements.txt`.
+Su macOS e Linux, usa `python3` al posto di `py -3` e `./.venv/bin/python`
+al posto di `.\.venv\Scripts\python.exe`. Il setup scarica le dipendenze
+Python. La verifica successiva usa provider simulati e funziona senza
+chiavi API. Ripeti il setup dopo un aggiornamento di `requirements.txt`.
 
-Dentro `.env`, inserisci il valore di `GROQ_API_KEY`:
+Per la prima prova con Groq, apri `aippunti/.env` e imposta `GROQ_API_KEY`.
 
 ```ini
 GROQ_API_KEY=gsk_LA_TUA_CHIAVE_REALE
