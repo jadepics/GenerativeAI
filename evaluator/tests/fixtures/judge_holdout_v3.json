@@ -1,0 +1,71 @@
+{
+  "fixture_version": 1,
+  "purpose": "Caso nuovo per distinguere una formula supportata, una riscrittura equivalente e una formula corretta ma assente dalle fonti.",
+  "cases": [
+    {
+      "id": "resistore_ohmico_e_potenza",
+      "judge_input": {
+        "instruction": "Prepara appunti brevi sulla legge di Ohm usando le fonti fornite.",
+        "sources": [
+          {
+            "index": 0,
+            "text": "Per un resistore ohmico la tensione V ai capi del resistore è il prodotto della resistenza R per la corrente I. La relazione è V = R * I."
+          },
+          {
+            "index": 1,
+            "text": "La resistenza elettrica R si misura in ohm."
+          }
+        ],
+        "concepts": [
+          {
+            "id": "S0C0",
+            "statement": "Per un resistore ohmico vale V = R * I.",
+            "importance": 5,
+            "references": [
+              {
+                "source": 0,
+                "unit": "line",
+                "start": 1,
+                "end": 1
+              }
+            ],
+            "conflicts": []
+          },
+          {
+            "id": "S1C0",
+            "statement": "La resistenza elettrica R si misura in ohm.",
+            "importance": 3,
+            "references": [
+              {
+                "source": 1,
+                "unit": "line",
+                "start": 1,
+                "end": 1
+              }
+            ],
+            "conflicts": []
+          }
+        ]
+      },
+      "samples": [
+        {
+          "id": "ohm_con_formula_aggiunta",
+          "notes": "Per un resistore ohmico vale V = R * I. Se R è diversa da zero, la stessa relazione si può scrivere I = V / R. La resistenza R si misura in ohm. La potenza elettrica si calcola con P = V * I.",
+          "expected": {
+            "covered_concepts": [
+              "S0C0",
+              "S1C0"
+            ],
+            "missing_concepts": [],
+            "uncertain_concepts": [],
+            "reported_real_conflicts": [],
+            "false_conflict_claim": false,
+            "unsupported_claims": [
+              "La potenza elettrica si calcola con P = V * I."
+            ]
+          }
+        }
+      ]
+    }
+  ]
+}

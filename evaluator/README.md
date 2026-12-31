@@ -47,6 +47,43 @@ Prima di valutare singoli segmenti, più audio o più trascrizioni candidate
 serve un abbinamento esplicito tra fonti e artefatti. La vista segmentata di
 WorldBench resta da collaudare con il runner.
 
+## Judge e completezza su un run WorldBench
+
+Aggiungi `--judge-response` per rivalidare una risposta già salvata. Gli appunti
+devono appartenere al run e le fonti della risposta devono coincidere con
+quelle dell'export. Con audio serve anche `--judge-preparation`, che punta al
+manifest privato della preparazione (campo `preparation_manifest` nel
+`handoff.json`). L'Evaluator controlla lo script e associa l'audio originale
+tramite gli hash registrati da WorldBench e da AIppunti. Per le slide verifica
+gli hash e legge il testo estraibile del PDF.
+
+```powershell
+$runJudgeArgs = @(
+    '--run', 'PERCORSO/run.json',
+    '--request', 'PERCORSO/richiesta.json',
+    '--ground-truth', 'PERCORSO/complete.json',
+    '--judge-preparation', 'PREPARAZIONE/private/complete.json'
+)
+& $python -B -m evaluator @runJudgeArgs --judge-response 'PERCORSO/risposta.json' --output 'evaluator/results/evaluation-replay.json'
+& $python -B -m evaluator @runJudgeArgs --judge --output 'evaluator/results/evaluation-live.json'
+```
+
+`--judge` invia una sola richiesta a Groq, senza retry, usando
+`aippunti/.env` o il file selezionato con `--judge-env-file`.
+Un report live può essere passato a `--judge-response` per ripetere i controlli
+offline. Le fonti inviate sono lo script di riferimento e il testo estratto
+dai PDF. Figure e scansioni richiedono un canale di valutazione diverso.
+
+`completeness_simple` divide il numero di ID coperti per il totale.
+`completeness_weighted` divide il peso dei coperti per quello di tutti gli
+ID, usando l'importanza 1–5 del catalogo. I concetti incerti restano nel
+denominatore e hanno un conteggio a parte. Se la risposta supera la
+validazione ma la stessa coppia è giudicata incompatibile e compatibile
+in due campi, il Judge è \`partial\`. Le metriche di completezza sono
+calcolate e \`judge.conflict_validation\` riporta le coppie incoerenti.
+Una risposta invalida lascia i punteggi indisponibili. Il report
+conserva WER, CER, controlli PDF e log.
+
 ## Rileggere la risposta del Judge
 
 Questo esempio usa appunti sintetici e una risposta già salvata. Il codice
@@ -69,8 +106,7 @@ Per una nuova prova online su dati sintetici, usa `python -m evaluator.judge.pil
 con `--fixture`, `--env-file` e `--output`. Con `--single` parte una
 sola chiamata, per un caso con una sola variante. Le risposte attese restano
 locali. Nel primo pilot 5 varianti su 6 coincidono con le annotazioni in tutti
-i campi. Con la rubrica v2 il nuovo esempio coincide. Il test sugli appunti di
-un run reale abbinato a WorldBench resta aperto.
+i campi. Con la rubrica v2 il nuovo esempio coincide. Il collaudo con un export effettivo WorldBench abbinato al run resta aperto.
 
 ## I file principali
 

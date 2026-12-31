@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 from uuid import uuid4
 
+from evaluator.judge.run_report import RunJudgeOptions, evaluate_run_judge, request_online_judge
 from evaluator.judge.saved_report import SavedJudgeInput, read_saved_judge
 from evaluator.metrics.pdf_checks import artifact_path, evaluate_pdf
 from evaluator.metrics.provider_events import summarize_provider_calls
@@ -136,13 +137,17 @@ def build_evaluation(
     evaluation_id: str | None = None,
     ground_truth_path: Path | None = None,
     saved_judge: SavedJudgeInput | None = None,
+    run_judge: RunJudgeOptions | None = None,
 ) -> dict:
+    if run_judge is not None and (saved_judge is not None or not request_path or not ground_truth_path):
+        raise ValueError("Il Judge di run richiede --request e --ground-truth ed è distinto dalla calibrazione.")
     run = json.loads(run_path.read_text(encoding="utf-8"))
     audio_count = count_request_audio(request_path)
     if audio_count is None and recording_path is not None:
         audio_count = 1
 
     ground_truth_info = None
+    ground_truth = None
     reference_text = None
     reference_reason = "missing_reference"
     if ground_truth_path is not None:
@@ -203,7 +208,17 @@ def build_evaluation(
             "notes": report_path(notes_path, output_path.parent),
         }
         scenario_id = saved_judge.case_id
+    if run_judge is not None:
+        judge, judge_metrics = evaluate_run_judge(run_path, run, request_path, ground_truth, run_judge)
+        judge["inputs"] = {
+            "preparation": report_path(run_judge.preparation_path, output_path.parent)
+            if run_judge.preparation_path else None,
+            "saved_response": report_path(run_judge.response_path, output_path.parent)
+            if run_judge.response_path else None,
+        }
+        metrics.update(judge_metrics)
 
+    scope = "judge_run" if run_judge else "judge_calibration" if saved_judge else "stt"
     return {
         "schema_version": 1,
         "evaluation_id": evaluation_id or str(uuid4()),
@@ -212,7 +227,7 @@ def build_evaluation(
         "run_id": run["run_id"],
         "run_status": run["status"],
         "status": "completed",
-        "scope": "judge_calibration" if judge is not None else "stt",
+        "scope": scope,
         "inputs": {
             "run_manifest": report_path(run_path, output_path.parent),
             "request": report_path(request_path, output_path.parent) if request_path else None,
@@ -257,6 +272,12 @@ def main() -> None:
     parser.add_argument("--judge-fixture", type=Path, help="JSON con il caso annotato.")
     parser.add_argument("--judge-case", help="ID del caso annotato.")
     parser.add_argument("--judge-sample", help="ID della variante annotata.")
+    judge_mode = parser.add_mutually_exclusive_group()
+    judge_mode.add_argument("--judge", action="store_true", help="Valuta gli appunti con una chiamata Groq.")
+    judge_mode.add_argument("--judge-response", type=Path, help="Rileggi una risposta Judge già salvata.")
+    parser.add_argument("--judge-preparation", type=Path, help="Manifest privato WorldBench per legare gli audio.")
+    parser.add_argument("--judge-env-file", type=Path, default=Path("aippunti/.env"),
+                        help="File locale con la chiave Groq per --judge.")
     args = parser.parse_args()
 
     judge_args = (args.judge_pilot, args.judge_fixture, args.judge_case, args.judge_sample)
@@ -264,13 +285,37 @@ def main() -> None:
         parser.error("--judge-pilot, --judge-fixture, --judge-case e --judge-sample vanno usati insieme.")
     saved_judge = SavedJudgeInput(*judge_args) if all(judge_args) else None
 
-    try:
-        report = build_evaluation(
+    run_judge = None
+    if args.judge or args.judge_response:
+        if not args.request or not args.ground_truth or saved_judge:
+            parser.error("Il Judge di run richiede --request e --ground-truth senza le opzioni del pilot.")
+        run_judge = RunJudgeOptions(
+            preparation_path=args.judge_preparation, response_path=args.judge_response,
+            ask=None if args.judge_response else lambda request: request_online_judge(request, args.judge_env_file),
+        )
+    elif args.judge_preparation:
+        parser.error("--judge-preparation va usato con --judge o --judge-response.")
+
+    def evaluate():
+        return build_evaluation(
             args.run, args.reference, args.output, args.scenario_id,
             request_path=args.request, ground_truth_path=args.ground_truth,
-            saved_judge=saved_judge,
+            saved_judge=saved_judge, run_judge=run_judge,
         )
-        write_evaluation(report, args.output)
+
+    try:
+        if args.judge:
+            # Riserva il report prima di una chiamata con quota, anche per invocazioni simultanee.
+            with args.output.open("x", encoding="utf-8") as file:
+                file.write('{"status": "running", "scope": "judge_run"}\n')
+                file.flush()
+                report = evaluate()
+                contents = json.dumps(report, ensure_ascii=False, indent=2, allow_nan=False)
+                file.seek(0)
+                file.write(contents + "\n")
+                file.truncate()
+        else:
+            write_evaluation(evaluate(), args.output)
     except (OSError, ValueError, KeyError, TypeError) as error:
         parser.error(str(error))
 

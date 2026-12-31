@@ -80,5 +80,34 @@ class JudgeContractTests(unittest.TestCase):
             compare_to_expected(case, sample, response)
 
 
+    def test_quotes_can_match_markdown_and_latex_rendering(self):
+        case = self.cases[0]
+        sample = copy.deepcopy(case["samples"][0])
+        sample["notes"] = r"**Dato mancante**. Il modello prevede \(T \propto \sqrt{L}\)."
+        sample["expected"]["unsupported_claims"] = [r"**Dato mancante**.", r"\(T \propto \sqrt{L}\)"]
+        response = self.response_from_annotations(sample)
+        response["unsupported_claims"] = ["Dato mancante.", "T ∝ sqrt(L)"]
+        self.assertTrue(compare_to_expected(case, sample, response)["passed"])
+
+    def test_changed_formula_is_rejected(self):
+        case = self.cases[0]
+        sample = copy.deepcopy(case["samples"][0])
+        sample["notes"] = r"Il modello prevede \(T \propto \sqrt{L}\)."
+        response = self.response_from_annotations(sample)
+        for quote in ("T = sqrt(L)", "T ∝ sqrt(R)", "T ∝ -sqrt(L)"):
+            with self.subTest(quote=quote), self.assertRaisesRegex(ValueError, "comparire negli appunti"):
+                response["unsupported_claims"] = [quote]
+                compare_to_expected(case, sample, response)
+
+    def test_differently_formatted_duplicate_quotes_are_rejected(self):
+        case = self.cases[0]
+        sample = copy.deepcopy(case["samples"][0])
+        sample["notes"] = "**Dato mancante**."
+        response = self.response_from_annotations(sample)
+        response["unsupported_claims"] = ["**Dato mancante**.", "Dato mancante."]
+        with self.assertRaisesRegex(ValueError, "distinte"):
+            compare_to_expected(case, sample, response)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -31,13 +31,15 @@ class JudgeSinglePilotTests(unittest.TestCase):
             self.assertNotIn("expected", packet)
             self.assertNotIn("human_annotation", packet)
             self.assertIn("inserisci anche in unsupported_claims", instruction["content"])
+            self.assertIn("anche se la formula è matematicamente corretta", instruction["content"])
+            self.assertIn("Prova a isolare la stessa variabile", instruction["content"])
             answer = {"A": {field: sample["expected"][field] for field in FIELDS}}
             return {"response_id": "simulato", "finish_reason": "stop",
                     "content": json.dumps(answer), "usage": {"total_tokens": 10}}
 
         report = run_pilot(self.cases, self.output, fake_provider, single=True)
         self.assertEqual(len(calls), 1)
-        self.assertEqual(report["rubric_version"], "v2")
+        self.assertEqual(report["rubric_version"], "v4")
         self.assertEqual(report["summary"]["variants_matched"], 1)
 
     def test_single_mode_rejects_multiple_samples_before_calling(self):

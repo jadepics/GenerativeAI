@@ -17,6 +17,7 @@ class GroundTruth:
     status: str | None
     speech_verified: bool | None
     scientific_check: str | None
+    catalog: dict
 
 
 def read_ground_truth(path: Path) -> GroundTruth:
@@ -60,5 +61,5 @@ def read_ground_truth(path: Path) -> GroundTruth:
 
     return GroundTruth(
         scenario, transcripts, sha256, verified, value.get("status"),
-        value.get("speech_verified"), value.get("scientific_check"),
+        value.get("speech_verified"), value.get("scientific_check"), value,
     )
