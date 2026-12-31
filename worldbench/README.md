@@ -891,3 +891,128 @@ Non esiste ancora un comando per invii reali. Il provider di ricerca resta da sc
 Prima dell'uso reale definire condizioni di conservazione, quote, invio di dati
 privati, adattatore, gestione delle dimensioni e validazione sperimentale.
 Test mirati offline dalla root con `python -B -m unittest discover -s tests -p test_worldbench_science.py`.
+## 6B.2 — LangSearch sperimentale
+
+Solo diagnostica indipendente. Dalla root applicativa aprire con
+`notepad .\worldbench\.env` e inserire manualmente LANGSEARCH_API_KEY. Copiare
+solo i parametri mancanti della sezione LangSearch di .env.example. Precedenza
+processo, file, default. TIMEOUT in secondi per operazione di rete, COUNT 1–50,
+MODE snippet, text, highlights (snippet con estratti) o both (testo con estratti),
+LENGTH caratteri per testo per risultato. Il testo sostituisce lo snippet.
+Trattare tutti i contenuti come dati esterni non affidabili. Uno snippet può
+essere insufficiente. Nessun invio di materiale degli sperimentatori.
+
+Documentazione consultata il 30/12/2026
+[Web Search](https://docs.langsearch.com/reference/search-api-guide),
+[errori](https://docs.langsearch.com/api/errors),
+[quote](https://docs.langsearch.com/limits/api-limits).
+Dashboard Free riferita da Persona 2: 5 RPS, un milione TPM, TPD ignoto,
+reset 00 UTC, account condiviso tra chiavi, zero USD e nessuna carta richiesta.
+300/min è una conversione teorica. Verificare il saldo prima della prova.
+
+Prima prova offline con `python -B -m worldbench.langsearch_diagnostic connect`.
+Una query pubblica BIPM, un risultato snippet, timeout 20 s, zero retry.
+REQUESTS e TOKENS inizialmente zero. Proposta da autorizzare per il solo primo
+test: 1 tentativo e 20000 token. RESERVE=20000 è una scelta prudenziale provvisoria
+per il primo snippet, senza calibrazione. Rivalutarla prima di aumentare count o
+lunghezza. La riserva resta impegnata se manca usage. TPM locale calcolato su 60 s
+con riserva prima dell'invio e attesa prudenziale, RPS locale 1. Possibili sforamenti
+per output inatteso e uso concorrente dell'account. Il registro copre una singola
+sessione locale. Eseguire un processo alla volta e controllare il consumo tra sessioni.
+
+Solo dopo consenso separato e conferma dei diritti di conservazione di fonti e risposte,
+impostare i tetti nel processo e aggiungere --send --rights-confirmed al comando.
+Senza entrambi i consensi l'adattatore blocca la rete. Mai attivare in produzione.
+Log sotto results/langsearch, esclusi da Git. Non distribuire i record. Conservare
+solo se autorizzato. Usare lo stesso test e --session per la ripresa con parametri
+identici. Cache verificata con SHA256. Dopo un arresto controllare start ed end.
+Un tentativo senza end, Retry-After o un 429 sospende la sessione, anche se la causa
+è dubbia. Controllare dashboard e attendere prima di valutare una nuova autorizzazione.
+Nessuna ripetizione automatica della connessione.
+
+Sostituire connect con modes (6 confronti), quota (una ricerca), quality (20 casi
+da confermare indipendentemente con i riferimenti riportati), extract (7 forme
+documentali), repeat (stessa domanda a distanza di tempo con --session diversa,
+poi --compare nome_precedente offline). Controllare manualmente pertinenza, autorevolezza,
+indipendenza, prove attese, completezza, formule, condizioni e tabelle nei risultati
+ordinati. I riferimenti sono piste da validare. Nessun giudizio automatico.
+Per quota annotare prima e dopo la percentuale consumata a dashboard stabilizzata,
+senza altro traffico né cambio giornata UTC. Rileggere offline con --before 2 --after 5
+--resolution 1 (esempio). Intervallo dato da 100 volte token noti diviso variazione
+in punti più o meno un passo di arrotondamento. None indica dati insufficienti.
+Non provocare esaurimento per misurare la quota.
+
+Metriche cumulative per sessione. Successi e timeout sul totale tentativi inclusi
+interrotti. Empty conta risposte riuscite vuote, without_text i singoli risultati
+senza testo. Somme input e output dei soli campi disponibili, totale comunicato o
+somma di entrambi. Medie token sui tentativi con totale noto e sui rispettivi
+risultati. --useful N richiede conteggio manuale dei risultati utili della sessione
+con consumi completi. Latenza in secondi min/media/mediana/max/p95 (rango superiore
+da 20 campioni), attesa distinta. Seconds somma latenze, escluso lavoro locale.
+Cache indica operazioni riusabili nel piano corrente. Overlap è intersezione su
+unione URL distinti, moved e changed contano URL comuni con rango o testo diverso,
+availability i cambi presenza testo. Confrontare separatamente i registri token.
+Le simulazioni esistono solo nei test.
+
+6B.2 — Persona 2 autorizza sperimentazione provvisoria distinta dalla conferma
+contrattuale. Per connect usare --experimental (solo metriche e parametri locali,
+risposta in memoria, cache ordinaria preservata). Mai attestare --rights-confirmed
+senza riscontro. Nessuna redistribuzione. Termini https://langsearch.com/terms-of-service
+§§3–4, conservazione permanente aperta. Consenso singolo esaurito. Non reinviare.
+
+6B.2 — Eccezione approvata al blocco connect. Solo dopo network registrato usare
+connect --experimental --send --retry-network con LANGSEARCH_REQUESTS e LANGSEARCH_TOKENS
+espliciti nel processo e consenso specifico per ogni esecuzione. Stessa sessione,
+un invio manuale, nessun automatismo. Il consumo ignoto mantiene la riserva originaria.
+Conservazione solo metriche e parametri come prima. Non cambiare sessione per riprovare.
+
+6B.2 — 30/12/2026. Connect 2 riuscito 8+551=559 token confermati da Persona 2,
+3,026 s, uno snippet. Primo tentativo ignoto riservato 20000. Preparata binary
+--experimental nello stesso registro (langsearch.py, langsearch_diagnostic.py,
+test_worldbench_langsearch.py). Offline 12/12 mirati, saldo 1 e 20000 con tetti 3/40559.
+Solo Persona 2 aggiunge --send per il terzo tentativo. Testi solo in console privata
+senza trascrizione, chiudere dopo esame. Controllare manualmente ordine e caso peggiore.
+Nessun invio in sessione. Attesa esito, incremento 6 aperto.
+
+## 6B.5 — verifica scientifica privata dopo l'estrazione
+
+LangSearch è il primo provider approvato. Le riserve indicate in precedenza
+sono storiche. L'estrazione restituisce ancora il percorso del record preliminare.
+Usare da Python worldbench.gt_langsearch.verify_preliminary(path, settings_gt,
+monitor=monitor, public_queries=...). Il metodo restituisce il percorso della versione
+privata arricchita e riusa verify_science e il registro Gemini della root GT.
+Usare un Monitor dedicato con directory di run privata nuova e limiti esplicitamente
+autorizzati per Gemini. Verificare anche grant se associato. Non riutilizzare i consensi
+dell'estrazione. Nessuna esecuzione automatica alla preparazione dei materiali.
+
+Blocchi distinti send e retention, entrambi falsi di default. Non impostare retention
+finché termini del servizio e licenze delle fonti non consentono la conservazione.
+La strategia prevista mantiene versioni, query, testi e metadati senza scadenza,
+cache separate di ricerca, evidenza e giudizio. Con conservazione disattivata il
+percorso scientifico rimane bloccato. Non usare la diagnostica come alternativa.
+Trattare tutti i risultati come materiale non fidato. Nessun download dei link.
+public_queries è la raccolta delle stringhe esatte già autorizzate per divulgazione.
+Se manca una query, controllare versions/*/pending/*/query.json in ground_truth/science,
+verificarne neutralità e riservatezza e riprendere con la stessa GT, parametri e refresh
+aggiungendo solo query pubblicabili. Le richieste compatibili restano riusabili.
+Non comunicare testi privati o istruzioni sperimentali. Gli artefatti restano privati.
+
+Default scientifici 5 risultati text, 3000 caratteri, 1 RPS. Override processo > .env >
+default. Valori espliciti della diagnostica in .env prevalgono: verificare COUNT, MODE,
+LENGTH e RPS prima di procedere. LANGSEARCH_REQUESTS e LANGSEARCH_TOKENS includono
+lo storico locale di tutte le sessioni results/langsearch. LANGSEARCH_SCENARIO_REQUESTS
+e LANGSEARCH_SCENARIO_TOKENS valgono per ID scenario cumulativo anche tra versioni.
+Tetti zero salvo assegnazione. Le sonde storiche prive di scenario gravano solo sul
+generale. Autorizzare anche il valore RESERVE per invio: 20000 storico diagnostico,
+da ricalibrare. Il consumo finale può eccedere la prenotazione. Ogni start impegna
+uno slot e la riserva finché manca un totale. Verificare start.json e end.json
+prima di riprendere. Un solo processo. Controllare dashboard condivisa, TPM e quota
+giornaliera ignota. Il registro locale non include chiamate esterne alla workspace.
+
+Solo in verifica scientifica: rete, timeout, 5xx o frequenza riconoscibile ammettono
+due ripetizioni dopo 30/60 secondi rispettando Retry-After. Oltre 120 secondi sospendere.
+Quota dubbia o giornaliera e budget insufficienti sospendono. Accesso negato arresta.
+Nessuna ripresa automatica dopo sospensione. Un'interruzione lascia la versione
+incompleta. Solo una valutazione eseguita può concludersi con inconclusive.
+Nessuna modifica all'esportazione per Evaluator. La fase 6C richiede autorizzazione
+separata e prove reali di selezione, qualità, costi e riproducibilità.

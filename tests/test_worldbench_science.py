@@ -171,3 +171,121 @@ class Science(unittest.TestCase):
         result = read_json(self.verify(search_limit=2))["value"]
         self.assertEqual(result["outcomes"]["a"]["outcome"], "not_verified")
         self.assertEqual(self.search.search.call_count, 2)
+
+
+class Production(unittest.TestCase):
+    def setUp(self):
+        from unittest.mock import patch
+        from worldbench.gt_langsearch import ScientificSearch, configuration
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        with patch.dict("os.environ", {}, clear=True):
+            cfg = configuration(self.root/"missing")
+        cfg.update(API_KEY="offline-secret", REQUESTS="4", TOKENS="80000",
+                   SCENARIO_REQUESTS="3", SCENARIO_TOKENS="60000")
+        self.provider = ScientificSearch(self.root/"search",cfg,"sample",send=True,retention=True)
+        http = patch("worldbench.langsearch.http.client.HTTPSConnection")
+        self.addCleanup(http.stop)
+        self.conn = http.start().return_value
+        self.response = self.conn.getresponse.return_value
+        self.response.status = 200
+        self.response.getheader.return_value = None
+        self.response.read.return_value = json.dumps(dict(data=dict(webPages=dict(value=[
+            dict(name="A",url="https://example.org",text="source")])),usage=dict(total_tokens=9))).encode()
+        sleep = patch("worldbench.langsearch.time.sleep")
+        self.addCleanup(sleep.stop)
+        self.sleep = sleep.start()
+
+    def test_limits(self):
+        self.assertEqual(self.provider.identity["contents"],dict(text=dict(maxCharacters=3000)))
+        self.assertEqual(self.provider.identity["count"],5)
+        self.conn.getresponse.side_effect = OSError()
+        with self.assertRaises(Pause):
+            self.provider.search("measure")
+        self.assertEqual(self.conn.request.call_count,3)
+        self.assertEqual([x.args[0] for x in self.sleep.call_args_list if x.args[0]>=30],[30,60])
+        self.conn.getresponse.side_effect = None
+        with self.assertRaises(Pause):
+            self.provider.search("measure")
+        from worldbench.gt_protocol import digest
+        self.provider.scenario = digest("other")
+        self.provider.cfg["TOKENS"]="79999"
+        with self.assertRaises(Pause):
+            self.provider.search("measure")
+        self.provider.cfg["TOKENS"]="80000"
+        self.provider.search("measure")
+        with self.assertRaises(Pause):
+            self.provider.search("more")
+        self.assertEqual(self.conn.request.call_count,4)
+
+    def test_pause(self):
+        self.response.status = 429
+        self.response.read.return_value = b'{"message":"daily quota"}'
+        with self.assertRaises(Pause):
+            self.provider.search("measure")
+        self.conn.request.assert_called_once()
+
+    def test_access(self):
+        self.provider.retention = False
+        with self.assertRaises(PermissionError):
+            self.provider.search("measure")
+        self.conn.request.assert_not_called()
+        self.provider.retention = True
+        self.response.status = 401
+        with self.assertRaises(PermissionError):
+            self.provider.search("measure")
+        self.conn.request.assert_called_once()
+
+    def test_server(self):
+        self.response.status = 503
+        self.response.getheader.return_value = "121"
+        with self.assertRaises(Pause):
+            self.provider.search("measure")
+        self.conn.request.assert_called_once()
+
+    def test_pipeline(self):
+        folder = self.root/"runs"/"version"
+        folder.mkdir(parents=True)
+        raw = dict(scientific_check="not_performed", scenario="sample", concepts=[fact("a",5)],
+                   expected=["private"])
+        publish(folder,{},raw)
+        path = folder/"complete.json"
+        original = path.read_bytes()
+        engine = Engine()
+        def verify():
+            return verify_science(path,gemini=engine,config=GeminiConfig(), monitor=Mock(),search=self.provider)
+        self.provider.public_queries = set()
+        with self.assertRaises(Pause):
+            verify()
+        self.conn.request.assert_not_called()
+        self.provider.public_queries.add("measure")
+        result = read_json(verify())["value"]
+        self.assertEqual(result["preliminary"],raw)
+        self.assertEqual(path.read_bytes(),original)
+        self.assertNotIn("private",self.conn.request.call_args.args[2].decode())
+        self.provider.cfg["REQUESTS"]="0"
+        verify()
+        self.conn.request.assert_called_once()
+        self.assertFalse((self.root/"public").exists())
+
+    def test_entry(self):
+        from unittest.mock import patch
+        from types import SimpleNamespace
+        from worldbench.gt_langsearch import verify_preliminary
+        from worldbench.config import Settings
+        folder = self.root/"ground_truth"/"runs"/"pre"
+        folder.mkdir(parents=True)
+        publish(folder,{},dict(scientific_check="not_performed", scenario="s", concepts=[fact("a",5)]))
+        path = folder/"complete.json"
+        monitor = SimpleNamespace(root=folder.parents[1],scenario=None,record=Mock(),reserve=Mock())
+        params = dict(monitor=monitor,send=True,public_queries=["measure"])
+        config = Settings(data_root=self.root)
+        with self.assertRaises(PermissionError):
+            verify_preliminary(path,config,**params)
+        with patch("worldbench.gt_langsearch.GeminiProvider", return_value=Engine()), patch(
+                "worldbench.gt_langsearch.ROOT",self.root/"search"), patch(
+                "worldbench.gt_langsearch.configuration",return_value=self.provider.cfg):
+            result = verify_preliminary(path,config,retention=True,**params)
+            self.assertEqual(read_json(result)["value"]["status"],"completed")
+            self.conn.request.assert_called_once()
