@@ -114,6 +114,24 @@ class Diagnostic(unittest.TestCase):
             self.call()
         sleep.assert_called_once_with(1)
 
+    def test_ordinary_selective_cache(self):
+        marker = "DO_NOT_ARCHIVE_BODY_450000"
+        self.hit.update(text=marker,highlights=[marker],unknown=dict(nested=marker),
+                        datePublished="2026-12-31")
+        self.body["log_id"] = marker + " body"
+        with patch("worldbench.langsearch_diagnostic.ROOT",self.root/"private"), patch(
+                "worldbench.langsearch_diagnostic.settings",return_value=self.cfg), patch(
+                "sys.argv",["test","repeat","--send","--rights-confirmed"]), patch("builtins.print"):
+            self.response.read.return_value = json.dumps(self.body).encode()
+            main()
+            main()
+        self.conn.request.assert_called_once()
+        for f in self.root.rglob("*.json"):
+            self.assertNotIn(marker.encode(),f.read_bytes(),f)
+        cache, = self.root.glob("private/*/cache/*/complete.json")
+        self.assertEqual(json.loads(cache.read_text())["value"]["results"][0]["metadata"]["datePublished"],
+                         "2026-12-31")
+
     def test_comparison(self):
         from worldbench.langsearch_diagnostic import compare
         from worldbench.langsearch import parse

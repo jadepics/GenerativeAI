@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .langsearch import LangSearch, settings, digest, recover, publish, read_json, write_json, new_directory
 from .gt_science import validate_results
+from .gt_evidence import POLICY, bibliography, validate_bibliography
 
 ROOT = Path(__file__).resolve().parent/"results"/"langsearch"
 QUERY = "SI definition of the metre BIPM"
@@ -73,7 +74,11 @@ def report(root, useful=None):
 
 def compare(first, second):
     def ordered(value):
-        return {h["url"]: (i,digest(h["text"]),bool(h["text"].strip()))
+        def fingerprint(h):
+            if "text" in h:
+                return digest(h["text"]),bool(h["text"].strip())
+            return h["metadata"]["sha256"],bool(h["metadata"]["characters"])
+        return {h["url"]: (i,*fingerprint(h))
                 for i,h in enumerate(value["results"])}
     a,b = ordered(first),ordered(second)
     shared = a.keys() & b.keys()
@@ -129,12 +134,12 @@ def main():
     jobs = []
     for query, options in plans:
         client = LangSearch(root,options,send=args.send,retention=args.rights_confirmed, experimental=args.experimental)
-        identity = dict(query=query,provider=client.identity)
+        identity = dict(query=query,provider=client.identity,policy=POLICY)
         folder = root/"cache"/digest(identity)
-        cached = None if args.experimental else recover(folder,identity,validate_results)
+        cached = None if args.experimental else recover(folder,identity,validate_bibliography)
         if args.compare and cached is not None:
             previous = ROOT/digest([args.test,args.compare])
-            prior = recover(previous/"cache"/digest(identity),identity,validate_results)
+            prior = recover(previous/"cache"/digest(identity),identity,validate_bibliography)
             if prior is not None:
                 print(compare(prior,cached), report(previous))
         jobs.append((client,identity,folder,cached))
@@ -184,7 +189,10 @@ def main():
             print("valid", len(data["results"]), "snippet", any(h["text"].strip() for h in data["results"]))
             continue
         folder.mkdir(parents=True,exist_ok=True)
-        publish(folder,identity,data)
+        validate_results(data)
+        summary = bibliography(data)
+        validate_bibliography(summary)
+        publish(folder,identity,summary)
     print(report(root))
 
 

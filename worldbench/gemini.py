@@ -37,7 +37,61 @@ def _retry_delay(error: Exception, details: dict) -> float | None:
     return max(hints) if hints else None
 
 
+def _diagnostics(exc: Exception) -> dict:
+    """Solo estratti canonici e identificativi strutturati, mai il payload grezzo."""
+    payload = getattr(exc, "details", None)
+    info = payload.get("error", payload) if isinstance(payload, dict) else {}
+    if not isinstance(info, dict):
+        info = {}
+    headers = getattr(getattr(exc, "response", None), "headers", None) or {}
+    fields = {}
+    message = info.get("message") or getattr(exc, "message", None)
+    if isinstance(message, str):
+        # Consentire solo frasi note; eventuali suffissi possono contenere dati privati.
+        for phrase in ("The model is overloaded", "The service is currently unavailable",
+                       "Service unavailable", "The model is currently unavailable",
+                       "This model is currently experiencing high demand",
+                       "The model is currently experiencing high demand",
+                       "The service is currently overloaded", "Internal error encountered",
+                       "Resource exhausted", "Deadline exceeded", "Invalid API key",
+                       "API key not valid", "Too many requests"):
+            if re.match(re.escape(phrase) + r"(?:[.,:!]|$)", message.strip(), re.I):
+                fields["provider_message"] = phrase
+                break
+    status = info.get("status")
+    if status in ("UNAVAILABLE", "INTERNAL", "DEADLINE_EXCEEDED", "RESOURCE_EXHAUSTED",
+                  "UNAUTHENTICATED", "PERMISSION_DENIED", "INVALID_ARGUMENT"):
+        fields["provider_status"] = status
+    candidates = [info.get("requestId"), info.get("request_id"), getattr(exc,"request_id",None)]
+    for detail in info.get("details", []) or []:
+        if isinstance(detail, dict) and detail.get("@type") == "type.googleapis.com/google.rpc.RequestInfo":
+            candidates.append(detail.get("requestId"))
+    for name in ("X-Request-Id", "X-Goog-Request-Id", "X-Goog-Request-ID"):
+        candidates.append(headers.get(name) or headers.get(name.lower()))
+    for value in candidates:
+        if isinstance(value,str) and re.fullmatch(
+                r"(?:req(?:uest)?[-_])?[0-9a-fA-F]{1,64}|[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}",value):
+            fields["request_id"] = value
+            break
+    raw = headers.get("Retry-After") or headers.get("retry-after")
+    if isinstance(raw,str):
+        if re.fullmatch(r"[0-9]{1,10}(?:[.][0-9]{1,6})?",raw.strip()):
+            fields["retry_after"] = raw.strip()
+        elif re.fullmatch(r"[A-Za-z]{3}, \d{2} [A-Za-z]{3} \d{4} \d{2}:\d{2}:\d{2} GMT",raw):
+            try:
+                fields["retry_after"] = parsedate_to_datetime(raw).isoformat()
+            except (TypeError, ValueError, OverflowError):
+                pass
+    return fields
+
+
 def classify_error(exc: Exception) -> ProviderError:
+    error = _classify_error(exc)
+    error.diagnostics = _diagnostics(exc)
+    return error
+
+
+def _classify_error(exc: Exception) -> ProviderError:
     code = getattr(exc, "code", None)
     payload = getattr(exc, "details", {})
     info = payload.get("error", payload) if isinstance(payload, dict) else {}
@@ -103,7 +157,9 @@ class GeminiProvider:
                     ),
                 )
         except Exception as exc:
-            raise classify_error(exc) from None
+            error = classify_error(exc)
+            error.diagnostics["timeout_ms"] = cfg.timeout_ms
+            raise error from None
 
         usage = response.usage_metadata
         tokens = {name: getattr(usage, name) for name in (

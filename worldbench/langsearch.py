@@ -61,7 +61,7 @@ class LangSearch:
         self.identity = dict(provider="langsearch-v1", count=count, contents=contents)
 
     def search(self, query, *, retry_after_attempts=0):
-        if not self.send or not (self.retention or self.experimental):
+        if not self.send or not (self.retention or self.experimental or getattr(self,"transient",False) is True):
             raise PermissionError("Invio e conservazione richiedono consenso")
         if not isinstance(query,str) or not query.strip():
             raise ValueError("Query")
@@ -183,6 +183,18 @@ class LangSearch:
         finally:
             row.setdefault("seconds", time.monotonic()-started)
             row["usage_present"] = row["total"] is not None
+            if not self.experimental:
+                # Campi del servizio non fidati: mai salvare stringhe arbitrarie.
+                import re
+                value = row["provider_id"]
+                if not isinstance(value,str) or not re.fullmatch(r"[a-zA-Z0-9_-]{1,120}",value):
+                    row["provider_id"] = None
+                if not str(row.get("code","")).isdigit():
+                    row.pop("code",None)
+                hint = row["retry_after"]
+                if hint and not (re.fullmatch(r"[0-9.]+",hint) or re.fullmatch(
+                        r"[A-Za-z]{3}, [0-9]{2} [A-Za-z]{3} [0-9]{4} [0-9:]{8} GMT", hint)):
+                    row["retry_after"] = "invalid"
             if self.experimental:
                 row["provider_id"] = None
                 row.pop("code", None)

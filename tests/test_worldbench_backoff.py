@@ -60,3 +60,54 @@ class BackoffTests(unittest.TestCase):
             self.assertEqual(data.read_bytes(),snapshot)
             self.assertEqual(provider.structured.call_count,1)
             self.assertEqual(read_json(next(root.rglob("backoff.json")))["maximum"],120)
+
+    def test_private_provider_diagnostics(self):
+        import json
+        import sys
+        from dataclasses import replace
+        from worldbench.gemini import GeminiProvider, SDK_VERSION
+        settings = Settings(gemini_key="fake-secret",free_tier_confirmed=True,
+                            gemini=replace(Settings().gemini,retries=0,timeout_ms=45678))
+        from unittest.mock import MagicMock
+        sdk = MagicMock()
+        sdk.__version__ = SDK_VERSION
+        exc = Exception("private body fake-secret")
+        exc.code = 503
+        exc.details = {"error":{"status":"UNAVAILABLE","message":"The model is overloaded. fake-secret",
+                       "details":[{"@type":"type.googleapis.com/google.rpc.RetryInfo","retryDelay":"80s"}]}}
+        exc.response = Mock(headers={"Authorization":"Bearer fake-secret","Retry-After":"45",
+                                     "x-request-id":"req-1234abcd"})
+        client = sdk.Client.return_value.__enter__.return_value
+        client.models.generate_content.side_effect = exc
+        with TemporaryDirectory() as tmp, patch.dict(sys.modules,{"google":Mock(genai=sdk),"google.genai":sdk}):
+            root = Path(tmp)
+            session = Session(root/"cache",GeminiProvider(settings),settings.gemini,0)
+            session.monitor = Monitor(root,root,Limits())
+            with self.assertRaises(ProviderError) as caught:
+                session.ask("queries","synthetic",obj(),None,lambda data:None)
+            self.assertEqual(caught.exception.delay,80)
+            for pattern in ("attempt_1.json","result.json"):
+                file, = root.rglob(pattern)
+                row = json.loads(file.read_text())
+                self.assertEqual(row["http_code"],503)
+                self.assertEqual(row["timeout_ms"],45678)
+                self.assertEqual(row["provider_status"],"UNAVAILABLE")
+                self.assertEqual(row["provider_message"],"The model is overloaded")
+                self.assertEqual(row["request_id"],"req-1234abcd")
+                self.assertEqual(row["retry_after"],"45")
+                self.assertIsNone(row["retry_seconds"])
+            for file in root.rglob("*.json"):
+                self.assertNotIn("fake-secret",file.read_text())
+                self.assertNotIn("Authorization",file.read_text())
+            client.models.generate_content.assert_called_once()
+
+    def test_unsafe_fields(self):
+        from worldbench.gemini import classify_error
+        exc = Exception("do not log")
+        exc.code = 503
+        exc.details = dict(error=dict(message="private prompt and password", requestId="Bearer token"))
+        exc.response = Mock(headers={"Retry-After":"secret","Authorization":"secret"})
+        self.assertEqual(classify_error(exc).diagnostics,{})
+        exc.response.headers = {"retry-after":"Fri, 01 Jan 2027 00:00:00 GMT"}
+        self.assertIn("retry_after", classify_error(exc).diagnostics)
+        self.assertEqual(classify_error(TimeoutError()).diagnostics,{})

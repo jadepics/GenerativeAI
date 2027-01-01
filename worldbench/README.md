@@ -985,11 +985,9 @@ Usare un Monitor dedicato con directory di run privata nuova e limiti esplicitam
 autorizzati per Gemini. Verificare anche grant se associato. Non riutilizzare i consensi
 dell'estrazione. Nessuna esecuzione automatica alla preparazione dei materiali.
 
-Blocchi distinti send e retention, entrambi falsi di default. Non impostare retention
-finché termini del servizio e licenze delle fonti non consentono la conservazione.
-La strategia prevista mantiene versioni, query, testi e metadati senza scadenza,
-cache separate di ricerca, evidenza e giudizio. Con conservazione disattivata il
-percorso scientifico rimane bloccato. Non usare la diagnostica come alternativa.
+La regola storica di conservazione integrale è sostituita dalla sezione 6C selettiva.
+Non dichiarare retention senza diritti permanenti verificati. Non usare la diagnostica
+come autorizzazione alternativa.
 Trattare tutti i risultati come materiale non fidato. Nessun download dei link.
 public_queries è la raccolta delle stringhe esatte già autorizzate per divulgazione.
 Se manca una query, controllare versions/*/pending/*/query.json in ground_truth/science,
@@ -1016,3 +1014,147 @@ Nessuna ripresa automatica dopo sospensione. Un'interruzione lascia la versione
 incompleta. Solo una valutazione eseguita può concludersi con inconclusive.
 Nessuna modifica all'esportazione per Evaluator. La fase 6C richiede autorizzazione
 separata e prove reali di selezione, qualità, costi e riproducibilità.
+## 6B.5 — esecuzione per fasi della verifica scientifica (31 dicembre 2026)
+
+La procedura seguente sostituisce il doppio consenso iniziale descritto sopra.
+Dalla root applicativa usare python -B -m worldbench.gt_science_diagnostic e il
+percorso privato runs/<versione>/complete.json. Usare un processo alla volta.
+Le azioni sono mutuamente distinte:
+
+* status PERCORSO legge consumi locali complessivi e di scenario dei due provider,
+  riserve ignote, saldo grant, ultima versione e file di avanzamento. I percorsi
+  stampati sono privati. Controllare anche la dashboard.
+* quote PERCORSO --general R T --scenario N S --stage screen esamina la cache
+  validata fino alla prossima operazione mancante. Nessuna chiamata né grant.
+  R,T sono i tetti cumulativi Gemini del registro GT comune, N,S i tetti cumulativi
+  scientifici per ID (anche tra riprese). RPM ordinario 4. In assenza di --scenario
+  la proposta adattiva è indicativa, non approvabile direttamente in questa CLI.
+  work.largest include byte di prompt e schema più il massimo output effettivo
+  configurato per la sessione scientifica (almeno 32768). Input circa byte/3.
+  Output nullo nel calcolo puntuale significa ignoto escluso dalla stima, coperto
+  dalla prenotazione. forecast_complete falso. Non usare il residuo come costo finale.
+  Una fase bloccata o tutta in cache non crea bisogno autorizzabile. Esaminare
+  reason, work, baseline, scenario_used, grant_left, next_fits e approval_code.
+* approve ripete gli stessi argomenti del preventivo aggiungendo --code CODICE
+  soltanto dopo consenso esplicito. Scrive il permesso locale del registro in
+  permissions/<scenario>. Il codice dipende anche da GT, lavoro, storico, permesso
+  precedente e limiti. N e S sono tetti assoluti: conteggiano il consumo pregresso.
+  Evitare rinnovi in ripresa. Per nuove disponibilità proporre e approvare prima
+  i nuovi tetti cumulativi. Mai passare --send ad approve.
+* run PERCORSO --general R T --stage screen --send richiede autorizzazione distinta.
+  Omettere --scenario e --code. I limiti generali devono rientrare nel permesso.
+  Usare ID dichiarato dello scenario scientifico, distinto dal digest di estrazione.
+  Il wrapper controlla il digest del record, usa il grant su disco e ricostruisce il
+  monitor prima del lavoro. Ogni tentativo resta vincolato a entrambe le capienze.
+  Anche la ripresa da cache passa dall'ingresso controllato.
+
+--stage è un punto di arresto inclusivo. Il processo ripercorre le fasi precedenti
+usando cache verificate. In assenza di cache compatibile può eseguire anche i
+prerequisiti mancanti, quindi rileggere quote prima di run. Mantenere identici GT,
+configurazione e refresh. Senza --stage prosegue fino al completamento o sospensione.
+
+1. screen: selezione adattiva. Controllare selection.json. Nessuna ricerca.
+2. queries: pianificazione. Esaminare privatamente queries/*/response.json.
+   Sia screen sia il primo piano richiedono soltanto consenso Gemini e budget.
+3. search: prima dell'accesso anche locale richiedere diritti e consenso all'uso
+   transitorio (--transient) oppure diritti di conservazione confermati (--retention). Ripetere --query 'stringa esatta' per ogni
+   query controllata. Usare i tetti LangSearch e i consensi del README 6B.5.
+   Le query mancanti sospendono e lasciano pending/*/query.json. Non divulgare
+   dati privati. Ispezionare search/*/history.json dopo il recupero.
+4. assessment: ripetere conferma d'uso ed elenco approvato. Occorre --to-gemini
+   per trasmettere i testi. Dopo search, quote stima su metadati e lunghezze.
+   Prevedere nuove ricerche. Con approfondimenti il checkpoint
+   interrompe prima del piano successivo, altrimenti viene pubblicato complete.json.
+   Per proseguire indicare --cycle 2, poi 3 ecc. a partire da queries. Occorre
+   riconfermare i diritti anche per i piani successivi che dipendono da giudizi
+   precedenti. Ripetere anche le query già approvate per i cicli precedenti.
+
+checkpoint.json indica pausa voluta, suspended.json interruzione, complete.json con
+sha256 indica esito completo anche se scientificamente inconclusive. Le versioni
+restano separate. La prenotazione e la chiave delle richieste Gemini scientifiche
+ora riflettono il limite effettivo del provider. Le vecchie cache con chiave 8192
+non coincidono con quelle a 32768. Nessun aggiornamento o cancellazione retroattiva.
+La conferma dei diritti per le evidenze reali resta aperta.
+### Diagnostica privata Gemini e stato della verifica scientifica — 31 dicembre 2026
+
+Per i nuovi errori Gemini GT consultare attempt_N.json e il corrispondente result.json
+nel ledger privato. http_code è il codice HTTP, timeout_ms il valore passato all'SDK
+per la richiesta, seconds la durata misurata. Quando riconoscibili, provider_message
+contiene un breve estratto canonico consentito, provider_status lo stato, request_id
+un identificativo strutturato, retry_after l'indicazione HTTP in secondi come stringa
+oppure data con fuso ISO 8601. Il suggerimento del provider è distinto da retry_seconds,
+attesa decisa dall'applicazione. Un campo assente può essere indisponibile o escluso
+per riservatezza. Nessun dump di eccezioni, interi header o corpo degli errori.
+Non divulgare i registri. Nessun recupero retroattivo dei dettagli mancanti.
+
+In science/monitor/<esecuzione>/usage.json leggere science_status insieme a partial.
+paused e false indicano checkpoint programmato, suspended e true indicano arresto
+tecnico o autorizzativo, completed e false indicano versione pubblicata. Per i monitor
+precedenti privi del campo verificare sempre il marcatore nella versione privata:
+suspended.json prevale sul vecchio partial=false. Un'interruzione brusca può impedire
+la scrittura del monitor. Gli esiti scientifici restano separati dallo stato operativo.
+## 6C — conservazione selettiva delle prove (1 gennaio 2027)
+
+Questa sezione sostituisce la precedente ipotesi di archivio integrale e le vecchie
+istruzioni di riuso del testo. LangSearch resta il provider iniziale provvisorio.
+La fattibilità del recupero non accerta i diritti. In assenza dei riscontri fermarsi
+al primo piano queries. Consensi distinti per servizio, invio, singole query pubbliche,
+uso temporaneo dei contenuti e trasmissione a Gemini. Le opzioni sono dichiarazioni
+manuali, non concedono licenze né aggiornano i permessi di spesa.
+
+- --transient solo dopo riscontro positivo sulle condizioni del servizio e delle fonti
+  per uso temporaneo, archiviazione bibliografica e valutazioni derivate. Per l'uso
+  transitorio non indicare --retention. Quest'ultimo resta riservato a diritti permanenti
+  realmente accertati. In entrambi i percorsi scientifici le nuove scritture sono selettive.
+- --to-gemini solo dopo conferma separata di liceità e consenso a trasmettere le fonti a
+  Gemini, inclusi i termini del piano, trattamento, conservazione esterna e licenze.
+  Necessario prima dell'invio delle fonti e quando serve una nuova ricerca per giudicarle.
+  Il blocco si applica anche alle riprese. --send e l'elenco esatto di --query restano
+  necessari per run. Non utilizzare contenuti storici per evitare i controlli.
+- Il disco privato conserva query, ordine, associazione agli ID, URL HTTP(S), titoli,
+  date riconosciute, identificativo temporale di acquisizione, caratteri e SHA-256
+  UTF-8 del campo testuale fornito dall'adattatore. I metadati sono proiettati su campi
+  ammessi, anche per gli scarti. Conserva separatamente decisioni, motivi, riferimenti,
+  posizioni, correzioni, consumi e versioni. Il giudizio verificato è riusabile, non una
+  copia del documento. Nessuna scadenza automatica. Nessuna pubblicazione per AIppunti.
+- L'assessment usa testo in RAM e log con impronta della richiesta, esito e contatori.
+  Nessuna risposta grezza di valutazione nei tentativi, anche con JSON malformato.
+  Le motivazioni devono essere autonome e concise. Il controllo locale rifiuta
+  risposte che riprendono l'intera fonte normalizzata da 8 caratteri, 8 parole
+  consecutive o 48 caratteri consecutivi. Sono scelte tecniche conservative, non una
+  soglia giuridica. Possibili falsi positivi, parafrasi e trasformazioni non rilevate.
+  Controllare manualmente le valutazioni private. La RAM del processo non garantisce
+  cancellazione fisica, protezione da dump/swap o politiche dei servizi remoti.
+- La diagnostica ordinaria con diritti confermati memorizza solo la proiezione
+  bibliografica. Le sonde sperimentali restano a sole metriche. Proteggere anche il
+  terminale, senza trascrizione, redirect o esportazione delle risposte.
+  I record storici non vengono né migrati né rimossi. I vecchi risultati di ricerca
+  integrali e i prompt storici con fonti non sono riusati come nuove prove selettive.
+  Preservare senza redistribuire e riesaminare separatamente con Persona 2.
+
+### Sospensione e costi di ripresa
+
+Mantenere stessa GT, configurazione, query approvate e refresh. I primi screen e queries
+restano compatibili. La cache selettiva di ricerca consente di ricostruire il catalogo.
+Una valutazione validata compatibile con modello, obiettivi, piano, fonti e hash evita
+nuove chiamate. Una cache di soli metadati non suffraga un nuovo giudizio.
+Dopo --stage search il processo termina: alla ripresa per assessment saranno necessarie
+nuove acquisizioni per le query con fonti utili e prive di giudizio riusabile. Un errore
+o una sospensione prima del salvataggio del giudizio ha lo stesso effetto. Tutte le
+riacquisizioni attraversano lo stesso registro, compresi tentativi falliti, riserve,
+tetti globali e di scenario, RPS/TPM, ritardi, consensi e query esatte. Ogni versione
+è distinta. A contenuto cambiato corrisponde una nuova impronta. Le prove precedenti
+restano tracciabili. Un approfondimento può richiedere anche le ricerche dei cicli passati.
+
+Per ridurre duplicazioni usare direttamente --stage assessment dopo queries nello stesso
+processo con le necessarie conferme, se preventivi e consensi lo consentono. Per misurare
+prima i caratteri usare search separato tenendo conto del doppio recupero. quote su queries
+riporta planned_queries e pending_approvals. Senza acquisizioni disponibili la simulazione
+successiva può indicare blocked, mai interpretarla come costo zero. Dopo search il
+preventivo offline di assessment con consensi confermati riporta reacquisitions e
+evidence_characters per le prove note. Stima variabile a quattro byte per carattere
+oltre al prompt e al limite di output. Non è una garanzia, i contenuti possono cambiare.
+Il monitor prenota sulla richiesta effettiva prima di Gemini. Una pausa per insufficienza
+può quindi seguire ricerche già addebitate. Il giudizio si conserva solo dopo validazione.
+In nessun caso una pausa tecnica dimostra incertezza scientifica. La riproducibilità
+metodologica sostituisce la disponibilità esatta del testo storico.

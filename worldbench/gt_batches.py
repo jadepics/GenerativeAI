@@ -193,7 +193,7 @@ class Monitor:
                    dict(task=task, reused=row is None, elapsed=time.monotonic()-self.start,
                         requests=sum(r is not None for _,r in self.rows)))
 
-    def report(self):
+    def report(self, *, science_status=None):
         def totals(rows, phase=None):
             sent = [row for _, row in rows if row]
             result = dict(requests=len(sent), reused=len(rows)-len(sent),
@@ -215,7 +215,8 @@ class Monitor:
         from .gt_budget import usage
         write_json(self.run / "usage.json", dict(ledger=usage(self.root), scenario=self.scenario,
                    scenario_spent=usage(self.root,self.scenario) if self.scenario else None,
-                   stage_seconds=self.timings, reused_stages=self.reuse, elapsed=elapsed, partial=(self.run / "failed.json").exists(),
+                   stage_seconds=self.timings, reused_stages=self.reuse, elapsed=elapsed, partial=(science_status == "suspended" if science_status else (self.run / "failed.json").exists()),
+                   **({"science_status":science_status} if science_status else {}),
                    total=totals(self.rows), phases={t: totals([(name,r) for name,r in self.rows if name == t], t)
                                                    for t in sorted({name for name,_ in self.rows + self.waits})}))
 

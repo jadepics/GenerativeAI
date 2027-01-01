@@ -150,13 +150,16 @@ class Session:
                     return data
         return None
 
-    def ask(self, task, prompt, schema, pdf, check):
-        data = self.cached(task, prompt, schema, pdf, check)
+    def ask(self, task, prompt, schema, pdf, check, *, volatile=False):
+        data = None if volatile else self.cached(task, prompt, schema, pdf, check)
         if data is not None:
             if self.monitor:
                 self.monitor.record(task)
             return data
         key = dict(task=task, prompt=prompt, schema=schema, pdf=sha256_bytes(pdf) if pdf else None)
+        if volatile:
+            # Il prompt con le fonti e la risposta non validata non entrano nei log.
+            key = dict(task=task, fingerprint=digest(key), policy="selective-v1")
         root = self.folder / digest(key)[:20]
 
         def validate(data):
@@ -196,15 +199,18 @@ class Session:
                     raise
                 except Exception as exc:
                     raise classify_error(exc) from None
-                row.update(tokens=reply.tokens, model_version=reply.model_version, response=reply.text)
+                row.update(tokens=reply.tokens, model_version=reply.model_version)
+                if not volatile:
+                    row["response"] = reply.text
                 data = json.loads(reply.text, object_pairs_hook=unique)
                 validate(data)
             except (ProviderError, ValueError, RecursionError) as exc:
                 transient = isinstance(exc, ProviderError) and exc.transient
-                if isinstance(exc, Invalid):
+                if isinstance(exc, Invalid) and not volatile:
                     row["diagnostic"] = str(exc)
                 if isinstance(exc, ProviderError):
                     row["http_code"] = exc.code
+                    row.update(getattr(exc, "diagnostics", {}))
                 hint = getattr(exc, "delay", None) or 0
                 delay = max(GT_BACKOFF[min(n,1)], hint)
                 retry = transient and n < min(self.cfg.retries,2) and delay <= GT_MAX_WAIT
@@ -223,10 +229,24 @@ class Session:
                 row.update(error="interrupted")
                 raise
             else:
-                if not (root / "complete.json").exists():
+                if not volatile and not (root / "complete.json").exists():
                     publish(root, key, data)
                 return data
             finally:
+                if volatile:
+                    # Solo contatori e codici tecnici. Niente testo da output o errori.
+                    if "error" in row:
+                        row["error"] = "assessment_failed"
+                    row = {k:v for k,v in row.items() if k in
+                           ("correction","tokens","time","attempt","task","model","http_code",
+                            "retry_seconds","paused","error","timeout_ms")}
+                    if isinstance(row["tokens"],dict):
+                        row["tokens"] = {k:v for k,v in row["tokens"].items()
+                                         if k in ("total_token_count","prompt_token_count",
+                                                  "candidates_token_count","thoughts_token_count")
+                                         and type(v) is int}
+                    else:
+                        row["tokens"] = None
                 row["seconds"] = time.monotonic() - start
                 if self.monitor:
                     self.monitor.record(task, ticket, row)

@@ -83,6 +83,83 @@ class Science(unittest.TestCase):
         return verify_science(self.path, gemini=self.engine, config=GeminiConfig(),
                               monitor=self.monitor, search=self.search, **kwargs)
 
+    def test_incremental_rounds(self):
+        self.engine.more = True
+        self.search.retention = False
+        for stage in ("screen","queries"):
+            self.assertEqual(read_json(self.verify(stop_after=stage))["stage"],stage)
+        with self.assertRaises(PermissionError):
+            self.verify(stop_after="search")
+        self.assertFalse(self.search.calls)
+        self.search.retention = True
+        for stage in ("search","assessment"):
+            self.assertEqual(read_json(self.verify(stop_after=stage))["stage"],stage)
+        self.assertEqual(len(self.engine.calls),3)
+        # Ricerca e giudizio separati perdono il testo al checkpoint.
+        self.assertEqual(self.search.calls,["measure","measure"])
+        self.verify(stop_after="queries",cycle=2)
+        self.assertEqual(len(self.engine.calls),4)
+        self.verify(stop_after="search",cycle=2)
+        self.assertEqual(self.search.calls,["measure","measure","context"])
+        result = self.verify(stop_after="assessment",cycle=2)
+        self.assertEqual(read_json(result)["value"]["status"],"completed")
+        self.verify()
+        self.assertEqual(len(self.engine.calls),5)
+        self.assertEqual(len(self.search.calls),5)
+
+    def test_selective(self):
+        marker = "SYNTHETIC_NEVER_STORE_1958"
+        secret = "Testo " + marker + " con molte parole che non devono essere archiviate"
+        hit = dict(url="https://example.org/ref",title="Manuale",text=secret,
+                   metadata=dict(text=secret,highlights=[marker],snippet=marker,extra=dict(value=marker),
+                                 datePublished="2026-12-30",year=2026))
+        self.search.search = Mock(return_value=dict(error="",results=[hit,dict(hit,url="broken")]))
+        call = self.engine.structured
+        def evaluate(prompt, schema, pdf):
+            if "judgments" in schema["properties"]:
+                self.assertIn(marker,prompt)
+            return call(prompt,schema,pdf)
+        self.engine.structured = evaluate
+        path = self.verify()
+        value = read_json(path)["value"]
+        item, = value["evidence"].values()
+        self.assertEqual(item["title"],"Manuale")
+        self.assertEqual(item["metadata"]["year"],2026)
+        self.assertEqual(item["metadata"]["characters"],len(secret))
+        self.assertEqual(len(item["metadata"]["sha256"]),64)
+        self.assertTrue(value["assessments"][0]["judgments"][0]["reason"])
+        self.assertEqual(value["queries"]["measure"]["hits"][-1]["decision"],"rejected")
+        self.verify(search_limit=0)
+        self.search.search.assert_called_once()
+        for file in self.root.rglob("*"):
+            if file.is_file():
+                self.assertNotIn(marker.encode(),file.read_bytes(),file)
+
+    def test_invalid_output_never_saved(self):
+        marker="TESTO_UNICO_RISERVATO_933"
+        self.search.search = Mock(return_value=dict(error="",results=[
+            dict(url="https://example.org/a",title="Documento",text=marker,metadata={})]))
+        original = self.engine.structured
+        for malformed in (False,True):
+            def copy(prompt,schema,pdf):
+                reply = original(prompt,schema,pdf)
+                if "judgments" not in schema["properties"]:
+                    return reply
+                if malformed:
+                    return Generation("broken " + marker)
+                value = json.loads(reply.text)
+                value["judgments"][0]["reason"] = "Estratto: " + marker
+                return Generation(json.dumps(value))
+            self.engine.structured = copy
+            with self.assertRaises(Invalid):
+                self.verify()
+            for file in self.root.rglob("*"):
+                if file.is_file():
+                    self.assertNotIn(marker.encode(),file.read_bytes(),file)
+        self.engine.structured = original
+        self.verify()
+        self.assertEqual(self.search.search.call_count,3)
+
     def test_selection(self):
         facts = {k:fact(k) for k in "abcdef"}
         facts["a"]["importance"] = 5
@@ -119,6 +196,42 @@ class Science(unittest.TestCase):
         with self.assertRaises(Invalid):
             self.verify()
         self.assertFalse(self.search.calls)
+
+    def test_changed_evidence_and_legacy(self):
+        from worldbench.gt_science import VERSION, digest
+        marker = "ARCHIVIO_STORICO_DA_NON_RIUSARE"
+        old = dict(version=VERSION,provider=self.search.identity,query="measure")
+        folder = self.root/"science"/"cache"/digest([VERSION,""])/"search"/digest(old)/"old"/"record"
+        folder.mkdir(parents=True)
+        publish(folder,old,dict(error="",results=[dict(url="https://example.org/doc",title="Old",
+                                                       metadata={},text=marker)]))
+        (folder.parent/"request.json").write_text(json.dumps(old))
+        original = (folder/"complete.json").read_bytes()
+        with self.assertRaises(Pause):
+            self.verify(search_limit=1)
+        self.assertEqual(self.search.calls,[])
+        self.verify(stop_after="search",search_limit=2)
+        first = read_json(max(self.root.glob("science/versions/*/search/*/history.json")))
+        source_id = first["measure"]["hits"][0]["id"]
+        self.search.search = Mock(return_value=dict(error="",results=[dict(
+            url="https://example.org/measure",text="SYNTHETIC_UPDATED_TEXT",title="Manuale",metadata={})]))
+        original_call = self.engine.structured
+        def check(prompt,schema,pdf):
+            self.assertNotIn(marker,prompt)
+            if "judgments" in schema["properties"]:
+                self.assertNotIn(source_id,prompt)
+                self.assertIn("SYNTHETIC_UPDATED_TEXT",prompt)
+            return original_call(prompt,schema,pdf)
+        self.engine.structured = check
+        value = read_json(self.verify(search_limit=3))["value"]
+        self.assertNotIn(source_id,value["outcomes"]["a"]["references"])
+        self.verify(search_limit=0)
+        self.search.search.assert_called_once()
+        self.assertEqual(original,(folder/"complete.json").read_bytes())
+        for f in self.root.rglob("*.json"):
+            if not f.is_relative_to(folder):
+                self.assertNotIn(marker.encode(),f.read_bytes())
+                self.assertNotIn(b"SYNTHETIC_UPDATED_TEXT",f.read_bytes())
 
     def test_private_cache(self):
         before = self.path.read_bytes()
@@ -157,8 +270,13 @@ class Science(unittest.TestCase):
         with self.assertRaises(Pause):
             self.verify(search_limit=1)
         self.assertFalse(list((self.root/"science"/"versions").glob("*/complete.json")))
-        result = read_json(self.verify(search_limit=2))["value"]
-        self.assertEqual(self.search.calls, ["measure","context"])
+        with self.assertRaises(Pause):
+            self.verify(search_limit=2)
+        # Anche il recupero parziale del ciclo 2 ha consumato uno slot.
+        with self.assertRaises(Pause):
+            self.verify(search_limit=3)
+        result = read_json(self.verify(search_limit=5))["value"]
+        self.assertEqual(self.search.calls, ["measure","context","measure","measure","context"])
         self.assertEqual(len(self.engine.calls), 5)
         self.assertEqual(len(result["evidence"]), 2)
 
@@ -255,6 +373,7 @@ class Production(unittest.TestCase):
         engine = Engine()
         def verify():
             return verify_science(path,gemini=engine,config=GeminiConfig(), monitor=Mock(),search=self.provider)
+        self.provider.to_gemini = True
         self.provider.public_queries = set()
         with self.assertRaises(Pause):
             verify()
@@ -269,6 +388,28 @@ class Production(unittest.TestCase):
         self.conn.request.assert_called_once()
         self.assertFalse((self.root/"public").exists())
 
+    def test_cli_offline(self):
+        from unittest.mock import patch
+        from io import StringIO
+        from worldbench.config import Settings
+        from worldbench.gt_science_diagnostic import main
+        folder = self.root/"ground_truth"/"runs"/"test"
+        folder.mkdir(parents=True)
+        publish(folder,{},dict(scientific_check="not_performed", scenario="s", concepts=[fact("a",5)]))
+        path = folder/"complete.json"
+        with patch("worldbench.gt_science_diagnostic.load_settings",return_value=Settings(data_root=self.root)), patch(
+                "worldbench.gt_langsearch.configuration",return_value=self.provider.cfg), patch(
+                "sys.argv",["diag","quote",str(path),"--stage","screen","--general","2","80000",
+                            "--scenario","1","40000"]), patch("sys.stdout",new_callable=StringIO) as stdout:
+            main()
+            output = json.loads(stdout.getvalue())
+            self.assertEqual(output["work"]["stage"],"screen")
+            self.assertGreater(output["work"]["largest"],32768)
+            self.assertFalse(output["next_fits"])
+            self.assertFalse((folder.parents[1]/"permissions").exists())
+            self.assertFalse((folder.parents[1]/"ledger").exists())
+            self.conn.request.assert_not_called()
+
     def test_entry(self):
         from unittest.mock import patch
         from types import SimpleNamespace
@@ -278,14 +419,89 @@ class Production(unittest.TestCase):
         folder.mkdir(parents=True)
         publish(folder,{},dict(scientific_check="not_performed", scenario="s", concepts=[fact("a",5)]))
         path = folder/"complete.json"
-        monitor = SimpleNamespace(root=folder.parents[1],scenario=None,record=Mock(),reserve=Mock())
+        from worldbench.gt_batches import Monitor, Limits
+        from worldbench.gt_langsearch import science_budget
+        from worldbench.gt_budget import usage
+        limits = Limits(requests=10,tokens=400000,rpm=10)
+        monitor = Monitor(folder.parents[1],folder,limits)
         params = dict(monitor=monitor,send=True,public_queries=["measure"])
         config = Settings(data_root=self.root)
+        with self.assertRaises(PermissionError):
+            verify_preliminary(path,config,**params)
+        monitor.scenario = "s"
+        monitor.grant = dict(requests=500,tokens=10000000)
         with self.assertRaises(PermissionError):
             verify_preliminary(path,config,**params)
         with patch("worldbench.gt_langsearch.GeminiProvider", return_value=Engine()), patch(
                 "worldbench.gt_langsearch.ROOT",self.root/"search"), patch(
                 "worldbench.gt_langsearch.configuration",return_value=self.provider.cfg):
-            result = verify_preliminary(path,config,retention=True,**params)
-            self.assertEqual(read_json(result)["value"]["status"],"completed")
+            caps = dict(requests=1,tokens=40000)
+            def quote(code=None):
+                return science_budget(path,config,limits,approve=code,ceilings=caps,
+                                      public_queries=["measure"])
+            self.assertEqual(quote()["work"]["stage"],"screen")
+            self.conn.request.assert_not_called()
+            from worldbench.gt_science_diagnostic import status
+            self.assertEqual(status(monitor.root,path,"s")["scenario"]["requests"],0)
+            monitor.scenario = "another"
+            with self.assertRaises(PermissionError):
+                verify_preliminary(path,config,**params)
+            monitor.scenario = "s"
+            code = quote()["approval_code"]
+            with self.assertRaises(ValueError):
+                quote("wrong")
+            quote(code)
+            self.assertEqual(status(monitor.root,path,"s")["remaining"],caps)
+            with self.assertRaises(ValueError):
+                quote(code)
+            monitor.limits = Limits(requests=11,tokens=400000,rpm=10)
+            with self.assertRaises(PermissionError):
+                verify_preliminary(path,config,**params)
+            monitor.limits = limits
+            stopped = verify_preliminary(path,config,stop_after="screen",**params)
+            def state():
+                log = read_json(max((monitor.root/"science"/"monitor").glob("*/usage.json")))
+                return log["science_status"],log["partial"]
+            self.assertEqual(read_json(stopped)["stage"],"screen")
+            self.assertEqual(state(),("paused",False))
+            with self.assertRaises(Pause):
+                verify_preliminary(path,config,stop_after="queries",**params)
+            self.assertEqual(state(),("suspended",True))
+            caps.update(requests=3,tokens=120000)
+            self.assertEqual(quote()["work"]["stage"],"queries")
+            quote(quote()["approval_code"])
+            verify_preliminary(path,config,stop_after="queries",**params)
+            with self.assertRaises(PermissionError):
+                verify_preliminary(path,config,stop_after="search",**params)
+            self.conn.request.assert_not_called()
+            with self.assertRaises(PermissionError):
+                verify_preliminary(path,config,stop_after="assessment",transient=True,**params)
+            self.conn.request.assert_not_called()
+            verify_preliminary(path,config,stop_after="search",transient=True,**params)
+            estimates = science_budget(path,config,limits,transient=True,to_gemini=True,
+                                       public_queries=["measure"],stop_after="assessment")
+            self.assertEqual(estimates["work"]["reacquisitions"],1)
+            self.assertEqual(estimates["work"]["stage"],"assessment")
+            self.assertEqual(estimates["work"]["requests"],1)
             self.conn.request.assert_called_once()
+            with self.assertRaises(PermissionError):
+                verify_preliminary(path,config,stop_after="assessment",**params)
+            with self.assertRaises(PermissionError):
+                verify_preliminary(path,config,transient=True,stop_after="assessment",**params)
+            with self.assertRaises(Pause):
+                verify_preliminary(path,config,transient=True,to_gemini=True,public_queries=[],
+                                   monitor=monitor,send=True,stop_after="assessment")
+            self.conn.request.assert_called_once()
+            with self.assertRaises(Pause), patch("worldbench.gt_langsearch.configuration",
+                    return_value=dict(self.provider.cfg,SCENARIO_REQUESTS="1")):
+                verify_preliminary(path,config,transient=True,to_gemini=True,stop_after="assessment",**params)
+            self.conn.request.assert_called_once()
+            self.assertEqual(usage(monitor.root,"s")["requests"],2)
+            result = verify_preliminary(path,config,transient=True,to_gemini=True,stop_after="assessment",**params)
+            verify_preliminary(path,config,retention=True,**params)
+            self.assertEqual(usage(monitor.root,"s")["requests"],3)
+            self.assertEqual(len(list((monitor.root/"permissions"/"s").glob("*/grant.json"))),2)
+            self.assertEqual(status(monitor.root,path,"s")["search_scenario"]["requests"],2)
+            self.assertEqual(read_json(result)["value"]["status"],"completed")
+            self.assertEqual(state(),("completed",False))
+            self.assertEqual(self.conn.request.call_count,2)
