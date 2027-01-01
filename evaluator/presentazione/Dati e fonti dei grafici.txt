@@ -1,0 +1,58 @@
+﻿Grafici per la presentazione — Evaluator
+Ogni figura è un PNG 16:9 da 1920 × 1080 px.
+
+01 — Errori di trascrizione
+WAV breve: WER 11,11%, CER 2,15%.
+Pendolo: WER 3,39%, CER 2,58%. WAV con voce sintetica, trascrizione eseguita da AIppunti.
+ProvaReale: WER 24,41%, CER 8,07%. Per confronto usiamo una sola valutazione di ogni registrazione.
+Le tre prove hanno durata, contenuto e condizioni differenti. Il WAV breve ha due differenze di punteggiatura.
+Fonti: Prove/Audio/evaluation.json
+Prove/Pendolo/evaluation_riferimento_locale.json
+Prove/ProvaReale/evaluation_judge_audio_lungo_finale.json
+
+02 — Copertura dei concetti
+Pendolo audio + slide: 11/11, ponderata 43/43. Ground Truth simulata e Judge parziale
+per un'incoerenza nel controllo del conflitto; la copertura resta calcolabile.
+Sola slide: 3/3, ponderata 13/13. Ground Truth preliminare.
+ProvaReale: 32/37, con 5 mancanti e 0 incerti, ponderata 114/124.
+La larghezza di ciascuna barra rappresenta il totale del suo catalogo.
+Fonti: Prove/Pendolo/wb_sim/ground_truth/runs/20261230T114551330346_6a4d250d2e1747f4bae83f979d49c2dd/evaluation_integrata_v4_copertura.json
+Prove/CollaudoWorldBenchSlide/evaluation.json
+Prove/ProvaReale/evaluation_judge_audio_lungo_finale.json
+
+03 — Durata delle run di AIppunti
+Sola slide 4.742 ms, Pendolo 9.909 ms, prima run ProvaReale 108.625 ms, ripresa 3.082 ms.
+Per ogni barra il report riporta l'intervallo fra avvio e chiusura della singola run.
+Il tempo trascorso fra l'arresto e il rilancio è esterno alle due run.
+La run di ripresa ricostruisce il finale riusando artefatti già prodotti.
+Fonti: Prove/CollaudoWorldBenchSlide/evaluation.json
+Prove/Pendolo/evaluation_riferimento_locale.json
+Prove/ProvaReale/evaluation_tecnica_prima_run.json
+Prove/ProvaReale/evaluation_judge_audio_lungo_finale.json
+
+04 — Calibrazione del Judge
+Pilot iniziale: concordanza esatta con le annotazioni in 5 varianti su 6.
+Ohm, stesso scenario e stessa variante con rubriche v3 e v4. La v3 segnala erroneamente
+l'equivalenza I = V / R insieme alla formula assente P = V × I. La v4 segnala soltanto la seconda.
+Il confronto Ohm riguarda una singola variante annotata.
+Fonti: Prove/Judge/pilot-20261228-v1/pilot.json
+Prove/Judge/holdout-v3-formule/pilot.json
+Prove/Judge/holdout-v4-formule/pilot.json
+
+05 — Judge v2 e v4 sul Pendolo
+Stessa run, stesso catalogo simulato, stessi appunti e modello openai/gpt-oss-20b.
+Entrambe 11/11 concetti e 43/43 punti. La v4 segnala la formula assente dalle fonti,
+ma riporta come conflitto una coppia classificata compatibile. Lo stato è partial.
+Token osservati, v2 3.959 e v4 4.960, riferiti a queste due risposte.
+Fonti: Prove/Pendolo/wb_sim/ground_truth/runs/20261230T114551330346_6a4d250d2e1747f4bae83f979d49c2dd/evaluation_integrata_v2_copertura.json
+Prove/Pendolo/wb_sim/ground_truth/runs/20261230T114551330346_6a4d250d2e1747f4bae83f979d49c2dd/evaluation_integrata_v4_copertura.json
+
+06 — A cosa serve il Judge a gruppi
+Stessa run ProvaReale, stessa Ground Truth preliminare e stessa rubrica v4.
+Richiesta unica: HTTP 413, completezza indisponibile. Percorso a gruppi:
+tre verifiche di copertura da 16, 16 e 5 concetti e una di fedeltà.
+Completezza 32/37, ponderata 114/124. Le metriche STT e il PDF coincidono.
+Il confronto documenta la riuscita della valutazione, senza un punteggio
+semantico comparabile per la richiesta unica.
+Fonti: Prove/ProvaReale/evaluation.json
+Prove/ProvaReale/evaluation_judge_audio_lungo_finale.json
