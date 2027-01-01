@@ -36,16 +36,33 @@ durate e retry. Puoi risalire al log per controllare quale modello è stato usat
 
 ## Un run preparato da WorldBench
 
-In `handoff.json` trovi il manifest in `aippunti.manifest_path` e la richiesta
-in `request_path`. Usa quei due file dello stesso run. Per il riferimento
-STT puoi passare `--ground-truth PERCORSO/complete.json` se l'export preliminare
-è abbinato al run e contiene un solo script. Se hai il testo di riferimento
-già estratto, usa `--reference PERCORSO/reference_transcript.txt`.
+Passa `handoff.json` prodotto da `worldbench.run_scenario` e il
+`complete.json` della Ground Truth, con il file `sha256` accanto. Il
+comando legge dall'handoff lo scenario, la richiesta, la preparazione e
+il manifest di AIppunti. Verifica che l'export appartenga alla stessa
+preparazione e che l'ID e lo stato della run coincidano.
 
-Per un audio segmentato leggiamo la `raw_transcription` riunita da AIppunti.
-Prima di valutare singoli segmenti, più audio o più trascrizioni candidate
-serve un abbinamento esplicito tra fonti e artefatti. La vista segmentata di
-WorldBench resta da collaudare con il runner.
+```powershell
+& $python -B -m evaluator --handoff 'PERCORSO/handoff.json' --ground-truth 'PERCORSO/complete.json' --output 'evaluator/results/evaluation-worldbench.json'
+```
+
+Per una run parziale, `source_coverage` mostra gli ID delle fonti
+richieste, usate e rimaste fuori. Per un run fallito la valutazione
+riusa gli artefatti intermedi disponibili. Se al manifest manca la
+mappa delle fonti usate, il controllo risulta indisponibile.
+
+Il riferimento per WER e CER viene da `value.transcript`. Il Judge
+legge `value.concepts` nel `complete.json` e si può attivare con
+`--judge` oppure `--judge-response`. In entrambi i casi
+`--handoff` fornisce già il manifest della preparazione. Per
+esaminare soltanto la run puoi passare l'handoff anche senza l'export.
+
+Con `--run` puoi ancora indicare a mano il manifest e la richiesta.
+Usa `--reference` per un riferimento TXT oppure `--ground-truth`
+per un export WorldBench. Per un audio segmentato leggiamo la
+`raw_transcription` riunita da AIppunti. Il calcolo STT su più
+registrazioni richiede un abbinamento esplicito tra trascrizioni e
+riferimenti.
 
 ## Judge e completezza su un run WorldBench
 

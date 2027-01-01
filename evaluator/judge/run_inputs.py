@@ -7,21 +7,10 @@ import json
 from pathlib import Path
 
 from evaluator.metrics.pdf_checks import artifact_path
+from evaluator.worldbench_input import json_digest, read_json_object
 
 APP_DIR = Path(__file__).resolve().parents[2] / "aippunti"
 CONCEPT_FIELDS = ("id", "statement", "importance", "references", "conflicts")
-
-
-def read_json(path: Path) -> dict:
-    data = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(data, dict):
-        raise ValueError(f"{path.name}: atteso un oggetto JSON.")
-    return data
-
-
-def json_digest(record: dict) -> str:
-    canonical = json.dumps(record, sort_keys=True, ensure_ascii=False, allow_nan=False)
-    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def file_digest(path: Path) -> str:
@@ -37,7 +26,9 @@ def read_run_request(run_path: Path, run_id: str) -> dict:
     with events.open(encoding="utf-8") as file:
         matches = [event for line in file if line.strip()
                    if (event := json.loads(line)).get("event") == "request_validated"]
-    event, = matches
+    if len(matches) != 1:
+        raise ValueError("Il log deve contenere un solo evento request_validated.")
+    event = matches[0]
     if event["run_id"] != run_id:
         raise ValueError("Il log indica un run_id diverso dal manifest.")
     return event
@@ -92,7 +83,7 @@ def read_source_texts(catalog: dict, transcripts: dict, request: dict, event: di
     if has_script:
         if preparation_path is None:
             raise ValueError("Per il Judge con audio serve --judge-preparation, il manifest privato WorldBench.")
-        preparation = read_json(preparation_path)
+        preparation = read_json_object(preparation_path)
         if (preparation["status"] != "completed" or preparation["scenario_id"] != catalog["scenario"]
                 or json_digest(preparation) != catalog["manifest"]
                 or len(preparation["sources"]) != len(sources)):
@@ -137,7 +128,7 @@ def build_run_case(run_path: Path, run: dict, catalog: dict, transcripts: dict,
     if not notes.strip():
         raise ValueError("Gli appunti finali sono vuoti.")
 
-    request = read_json(request_path)
+    request = read_json_object(request_path)
     event = read_run_request(run_path, run["run_id"])
     message = request["message"]
     if message.strip() != event["message"] or message != catalog["message"]:

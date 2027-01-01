@@ -9,9 +9,9 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from evaluator.judge.run_inputs import json_digest
 from evaluator.judge.run_report import RunJudgeOptions
 from evaluator.valuta_run import build_evaluation, main
+from evaluator.worldbench_input import json_digest
 
 
 def write_json(path, data):

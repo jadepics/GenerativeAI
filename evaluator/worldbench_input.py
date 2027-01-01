@@ -20,9 +20,21 @@ class GroundTruth:
     catalog: dict
 
 
+def read_json_object(path: Path) -> dict:
+    data = json.loads(path.read_text(encoding="utf-8"))
+    if not isinstance(data, dict):
+        raise ValueError(f"{path.name}: atteso un oggetto JSON.")
+    return data
+
+
+def json_digest(record: dict) -> str:
+    canonical = json.dumps(record, sort_keys=True, ensure_ascii=False, allow_nan=False)
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
 def read_ground_truth(path: Path) -> GroundTruth:
-    record = json.loads(path.read_text(encoding="utf-8"))
-    if not isinstance(record, dict) or not isinstance(record.get("identity"), dict):
+    record = read_json_object(path)
+    if not isinstance(record.get("identity"), dict):
         raise ValueError("Ground Truth WorldBench: atteso un record complete.json.")
     value = record.get("value")
     if not isinstance(value, dict) or "transcript" not in value:
@@ -46,8 +58,7 @@ def read_ground_truth(path: Path) -> GroundTruth:
             raise ValueError("Ground Truth WorldBench: indice fonte o testo non valido in transcript.")
         transcripts[source] = text
 
-    canonical = json.dumps(record, sort_keys=True, ensure_ascii=False, allow_nan=False)
-    sha256 = hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+    sha256 = json_digest(record)
     # Il file con il digest può mancare se è stato copiato solo complete.json.
     marker = path.with_name("sha256")
     try:

@@ -9,8 +9,8 @@ from typing import Callable
 
 from evaluator.judge.contract import RUBRIC_VERSION, validate_response
 from evaluator.judge.pilot import MODEL, build_request, call_groq
-from evaluator.judge.run_inputs import build_run_case, json_digest, read_json
-from evaluator.worldbench_input import GroundTruth
+from evaluator.judge.run_inputs import build_run_case
+from evaluator.worldbench_input import GroundTruth, json_digest, read_json_object
 
 VERDICTS = ("genuine_conflict", "compatible", "uncertain")
 METRIC_NAMES = ("completeness_simple", "completeness_weighted")
@@ -75,7 +75,7 @@ def build_run_request(case: dict, pairs: list) -> dict:
 
 
 def load_replay(path: Path, report: dict, packet: dict, pairs: list) -> dict:
-    saved = read_json(path)
+    saved = read_json_object(path)
     saved = saved.get("judge", saved)
     for field in ("run_id", "export_sha256"):
         if saved[field] != report[field]:

@@ -13,8 +13,10 @@ from evaluator.judge.run_report import RunJudgeOptions, evaluate_run_judge, requ
 from evaluator.judge.saved_report import SavedJudgeInput, read_saved_judge
 from evaluator.metrics.pdf_checks import artifact_path, evaluate_pdf
 from evaluator.metrics.provider_events import summarize_provider_calls
+from evaluator.metrics.source_coverage import evaluate_source_coverage
 from evaluator.metrics.transcript import read_transcript
 from evaluator.metrics.stt import cer, wer
+from evaluator.worldbench_handoff import WorldBenchHandoff, check_handoff_ground_truth, read_handoff
 from evaluator.worldbench_input import read_ground_truth
 
 
@@ -30,14 +32,14 @@ def report_path(source: Path, report_dir: Path) -> str:
         return source.as_posix()
 
 
-def count_request_audio(request_path: Path | None) -> int | None:
+def count_request_audio(request_path: Path | None, *, allow_empty: bool = False) -> int | None:
     if request_path is None:
         # Senza la richiesta non sappiamo se il run prevedeva audio.
         return None
 
     request = json.loads(request_path.read_text(encoding="utf-8"))
     attachments = request["attachments"]
-    if not isinstance(attachments, list) or not attachments or not all(
+    if not isinstance(attachments, list) or (not attachments and not allow_empty) or not all(
         isinstance(path, str) and path.strip() for path in attachments
     ):
         raise ValueError("La richiesta deve elencare gli allegati usati da AIppunti.")
@@ -138,11 +140,18 @@ def build_evaluation(
     ground_truth_path: Path | None = None,
     saved_judge: SavedJudgeInput | None = None,
     run_judge: RunJudgeOptions | None = None,
+    handoff: WorldBenchHandoff | None = None,
 ) -> dict:
     if run_judge is not None and (saved_judge is not None or not request_path or not ground_truth_path):
         raise ValueError("Il Judge di run richiede --request e --ground-truth ed è distinto dalla calibrazione.")
     run = json.loads(run_path.read_text(encoding="utf-8"))
-    audio_count = count_request_audio(request_path)
+    if handoff is not None:
+        if (run_path.resolve() != handoff.run_path
+                or request_path is None or request_path.resolve() != handoff.request_path
+                or run["run_id"] != handoff.run_id or run["status"] != handoff.run_status):
+            raise ValueError("Il manifest o la richiesta non coincidono con l'handoff WorldBench.")
+        scenario_id = handoff.scenario_id
+    audio_count = count_request_audio(request_path, allow_empty=handoff is not None)
     if audio_count is None and recording_path is not None:
         audio_count = 1
 
@@ -154,6 +163,8 @@ def build_evaluation(
         if reference_path is not None:
             raise ValueError("Passa un solo riferimento: --reference oppure --ground-truth.")
         ground_truth = read_ground_truth(ground_truth_path)
+        if handoff is not None:
+            check_handoff_ground_truth(handoff, ground_truth)
         if scenario_id is not None and scenario_id != ground_truth.scenario_id:
             raise ValueError("Lo scenario richiesto non coincide con quello della Ground Truth.")
         scenario_id = ground_truth.scenario_id
@@ -231,6 +242,10 @@ def build_evaluation(
         "inputs": {
             "run_manifest": report_path(run_path, output_path.parent),
             "request": report_path(request_path, output_path.parent) if request_path else None,
+            **({
+                "handoff": report_path(handoff.path, output_path.parent),
+                "preparation_manifest": report_path(handoff.preparation_path, output_path.parent),
+            } if handoff is not None else {}),
             "has_audio": has_audio,
             "recording": report_path(recording_path, output_path.parent) if recording_path else None,
             "stt_artifact": report_path(transcript_path, output_path.parent) if transcript_path else None,
@@ -248,6 +263,7 @@ def build_evaluation(
         "metrics": metrics,
         **({"judge": judge} if judge is not None else {}),
         "pdf": evaluate_pdf(run_path, run),
+        "source_coverage": evaluate_source_coverage(run_path, run),
         "agentic": {"provider_calls": evaluate_provider_calls(run_path, output_path.parent)},
         "errors": errors,
     }
@@ -261,7 +277,9 @@ def write_evaluation(report: dict, output_path: Path) -> None:
 
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--run", required=True, type=Path, help="Percorso di run.json.")
+    inputs = parser.add_mutually_exclusive_group(required=True)
+    inputs.add_argument("--run", type=Path, help="Percorso di run.json.")
+    inputs.add_argument("--handoff", type=Path, help="Consegna WorldBench con scenario, richiesta e run.")
     parser.add_argument("--request", type=Path, help="Richiesta originale inviata ad AIppunti.")
     references = parser.add_mutually_exclusive_group()
     references.add_argument("--reference", type=Path, help="Trascrizione di riferimento in formato TXT.")
@@ -280,6 +298,18 @@ def main() -> None:
                         help="File locale con la chiave Groq per --judge.")
     args = parser.parse_args()
 
+    handoff = None
+    if args.handoff is not None:
+        if any(value is not None for value in (args.request, args.scenario_id, args.judge_preparation)):
+            parser.error("--handoff fornisce già richiesta, scenario e preparazione.")
+        try:
+            handoff = read_handoff(args.handoff)
+        except (OSError, ValueError, KeyError, TypeError) as error:
+            parser.error(str(error))
+        args.run = handoff.run_path
+        args.request = handoff.request_path
+        args.scenario_id = handoff.scenario_id
+
     judge_args = (args.judge_pilot, args.judge_fixture, args.judge_case, args.judge_sample)
     if any(value is not None for value in judge_args) and not all(judge_args):
         parser.error("--judge-pilot, --judge-fixture, --judge-case e --judge-sample vanno usati insieme.")
@@ -290,7 +320,8 @@ def main() -> None:
         if not args.request or not args.ground_truth or saved_judge:
             parser.error("Il Judge di run richiede --request e --ground-truth senza le opzioni del pilot.")
         run_judge = RunJudgeOptions(
-            preparation_path=args.judge_preparation, response_path=args.judge_response,
+            preparation_path=handoff.preparation_path if handoff else args.judge_preparation,
+            response_path=args.judge_response,
             ask=None if args.judge_response else lambda request: request_online_judge(request, args.judge_env_file),
         )
     elif args.judge_preparation:
@@ -300,7 +331,7 @@ def main() -> None:
         return build_evaluation(
             args.run, args.reference, args.output, args.scenario_id,
             request_path=args.request, ground_truth_path=args.ground_truth,
-            saved_judge=saved_judge, run_judge=run_judge,
+            saved_judge=saved_judge, run_judge=run_judge, handoff=handoff,
         )
 
     try:
