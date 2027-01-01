@@ -66,9 +66,9 @@ def call_groq(client, request: dict) -> dict:
     from groq import APIError
 
     try:
+        options = {"max_completion_tokens": MAX_COMPLETION_TOKENS, "reasoning_effort": REASONING_EFFORT, **request}
         answer = client.chat.completions.create(
-            model=MODEL, temperature=0, reasoning_effort=REASONING_EFFORT,
-            max_completion_tokens=MAX_COMPLETION_TOKENS, include_reasoning=False, **request,
+            model=MODEL, temperature=0, include_reasoning=False, **options,
         )
     except APIError as error:
         response = getattr(error, "response", None)

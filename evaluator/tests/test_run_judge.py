@@ -77,10 +77,10 @@ class RunJudgeTests(unittest.TestCase):
             ],
         })}
 
-    def evaluate(self, ask=None, response=None):
+    def evaluate(self, ask=None, response=None, max_calls=12):
         return build_evaluation(
             self.run, None, self.output, request_path=self.request, ground_truth_path=self.export,
-            run_judge=RunJudgeOptions(preparation_path=self.preparation, response_path=response, ask=ask),
+            run_judge=RunJudgeOptions(preparation_path=self.preparation, response_path=response, ask=ask, max_calls=max_calls),
         )
 
     def assert_completeness(self, report):
@@ -132,6 +132,70 @@ class RunJudgeTests(unittest.TestCase):
         self.assertEqual(report["judge"]["reason"], "invalid_judge_response")
         self.assertIsNone(report["metrics"]["completeness_simple"]["value"])
         self.assertIsNone(report["metrics"]["completeness_weighted"]["value"])
+
+    def grouped_answer(self, request):
+        self.calls.append(request)
+        payload = json.loads(request["messages"][1]["content"])
+        if "sources" in payload:
+            answer = {"reported_real_conflicts": [], "false_conflict_claim": False,
+                      "unsupported_claims": [{"claim": "Descrizione di prova.", "citation": "Il pendolo oscilla."}],
+                      "catalog_conflict_checks": [
+                          {"concept_ids": ["A", "B"], "verdict": "compatible", "evidence": "Prove distinte."}
+                      ]}
+        else:
+            states = {"A": "covered" if "oscilla" in payload["notes"] else "missing",
+                      "B": "missing", "C": "uncertain"}
+            return {"finish_reason": "stop", "response_model": "offline", "content": "\n".join(
+                f"{item['id']}={states[item['id']]}" for item in payload["concepts"]
+            )}
+        return {"finish_reason": "stop", "response_model": "offline", "content": json.dumps(answer)}
+
+    def test_grouped_path_and_replay_through_evaluator(self):
+        with patch("evaluator.judge.long_run.SINGLE_REQUEST_BYTES", 1):
+            report = self.evaluate(ask=self.grouped_answer)
+        self.assert_completeness(report)
+        self.assertEqual(report["judge"]["strategy"], "grouped")
+        self.assertEqual(report["judge"]["result"]["unsupported_claims"], ["Il pendolo oscilla."])
+        self.assertEqual(report["judge"]["status"], "computed")
+        self.assertEqual([x["kind"] for x in report["judge"]["attempt"]["batches"]], ["coverage", "fidelity"])
+        self.assertTrue(all("response_format" not in x for x in self.calls))
+
+        saved = self.root / "grouped.json"
+        write_json(saved, report)
+        replay = self.evaluate(response=saved)
+        self.assertEqual(replay["metrics"], report["metrics"])
+        self.assertEqual(replay["judge"]["result"], report["judge"]["result"])
+        self.assertEqual(len(self.calls), 2)
+
+    def test_coverage_checks_later_notes_and_retains_score_without_fidelity(self):
+        self.notes.write_text("Prima parte.\n" * 100 + "Il pendolo oscilla.", encoding="utf-8")
+        with patch("evaluator.judge.long_run.SINGLE_REQUEST_BYTES", 1), patch(
+                "evaluator.judge.long_run.NOTES_BYTES", 1000), patch(
+                "evaluator.judge.long_run.NOTES_OVERLAP", 40):
+            report = self.evaluate(ask=self.grouped_answer, max_calls=2)
+        self.assert_completeness(report)
+        self.assertEqual(len(self.calls), 2)
+        self.assertEqual(report["judge"]["status"], "partial")
+        self.assertEqual(report["judge"]["fidelity"]["reason"], "judge_call_budget")
+        self.assertIsNone(report["judge"]["result"]["unsupported_claims"])
+
+    def test_grouped_coverage_rejects_repeated_id(self):
+        def answer(request):
+            return {"finish_reason": "stop", "content": (
+                "A=covered\nA=missing\nB=missing\nC=uncertain"
+            )}
+        with patch("evaluator.judge.long_run.SINGLE_REQUEST_BYTES", 1):
+            report = self.evaluate(ask=answer)
+        self.assertEqual(report["judge"]["reason"], "judge_coverage_batch_failed")
+        self.assertIsNone(report["metrics"]["completeness_simple"]["value"])
+        self.assertEqual(report["metrics"]["wer"]["value"], 0)
+
+    def test_insufficient_coverage_budget_makes_no_calls(self):
+        with patch("evaluator.judge.long_run.CONCEPTS_PER_CALL", 1):
+            report = self.evaluate(ask=self.grouped_answer, max_calls=2)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(report["judge"]["reason"], "judge_call_budget")
+        self.assertEqual(report["judge"]["attempt"]["planned_coverage_calls"], 3)
 
     def test_different_preparation_blocks_call(self):
         preparation = json.loads(self.preparation.read_text(encoding="utf-8"))

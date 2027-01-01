@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 from uuid import uuid4
 
+from evaluator.judge.long_run import DEFAULT_MAX_CALLS, pace_grouped_requests
 from evaluator.judge.run_report import RunJudgeOptions, evaluate_run_judge, request_online_judge
 from evaluator.judge.saved_report import SavedJudgeInput, read_saved_judge
 from evaluator.metrics.pdf_checks import artifact_path, evaluate_pdf
@@ -291,12 +292,16 @@ def main() -> None:
     parser.add_argument("--judge-case", help="ID del caso annotato.")
     parser.add_argument("--judge-sample", help="ID della variante annotata.")
     judge_mode = parser.add_mutually_exclusive_group()
-    judge_mode.add_argument("--judge", action="store_true", help="Valuta gli appunti con una chiamata Groq.")
+    judge_mode.add_argument("--judge", action="store_true", help="Valuta gli appunti con Groq, a gruppi se serve.")
     judge_mode.add_argument("--judge-response", type=Path, help="Rileggi una risposta Judge già salvata.")
+    parser.add_argument("--judge-max-calls", type=int, default=DEFAULT_MAX_CALLS,
+                        help=f"Tetto delle chiamate del Judge online (default {DEFAULT_MAX_CALLS}).")
     parser.add_argument("--judge-preparation", type=Path, help="Manifest privato WorldBench per legare gli audio.")
     parser.add_argument("--judge-env-file", type=Path, default=Path("aippunti/.env"),
                         help="File locale con la chiave Groq per --judge.")
     args = parser.parse_args()
+    if args.judge_max_calls < 1:
+        parser.error("--judge-max-calls deve essere almeno 1.")
 
     handoff = None
     if args.handoff is not None:
@@ -322,7 +327,9 @@ def main() -> None:
         run_judge = RunJudgeOptions(
             preparation_path=handoff.preparation_path if handoff else args.judge_preparation,
             response_path=args.judge_response,
-            ask=None if args.judge_response else lambda request: request_online_judge(request, args.judge_env_file),
+            ask=pace_grouped_requests(lambda request: request_online_judge(request, args.judge_env_file))
+            if args.judge else None,
+            max_calls=args.judge_max_calls,
         )
     elif args.judge_preparation:
         parser.error("--judge-preparation va usato con --judge o --judge-response.")

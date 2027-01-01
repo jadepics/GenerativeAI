@@ -8,6 +8,7 @@ from pathlib import Path
 from typing import Callable
 
 from evaluator.judge.contract import RUBRIC_VERSION, validate_response
+from evaluator.judge.long_run import DEFAULT_MAX_CALLS, grouped_attempt, needs_groups
 from evaluator.judge.pilot import MODEL, build_request, call_groq
 from evaluator.judge.run_inputs import build_run_case
 from evaluator.worldbench_input import GroundTruth, json_digest, read_json_object
@@ -21,6 +22,7 @@ class RunJudgeOptions:
     preparation_path: Path | None = None
     response_path: Path | None = None
     ask: Callable[[dict], dict] | None = None
+    max_calls: int = DEFAULT_MAX_CALLS
 
 
 def request_online_judge(request: dict, env_file: Path) -> dict:
@@ -178,9 +180,19 @@ def evaluate_run_judge(run_path: Path, run: dict, request_path: Path, ground_tru
     else:
         if options.ask is None:
             return unavailable(report, "judge_provider_unavailable")
-        attempt = options.ask(request)
+        if needs_groups(request, concepts):
+            attempt = grouped_attempt(case, pairs, options.ask, options.max_calls, read_catalog_checks)
+        else:
+            attempt = options.ask(request)
 
     report["attempt"] = attempt
+    fidelity_incomplete = False
+    if attempt.get("strategy") == "grouped":
+        report["strategy"] = "grouped"
+        if "reason" in attempt:
+            return unavailable(report, attempt["reason"], attempt.get("detail"))
+        report["fidelity"] = attempt["fidelity"]
+        fidelity_incomplete = attempt["fidelity"]["status"] != "computed"
     report["model"] = attempt.get("response_model") or report["model"]
     if "provider_error" in attempt:
         return unavailable(report, "judge_provider_error")
@@ -188,7 +200,7 @@ def evaluate_run_judge(run_path: Path, run: dict, request_path: Path, ground_tru
         return unavailable(report, "incomplete_judge_response")
     try:
         answer = json.loads(attempt["content"])
-        checks = read_catalog_checks(answer, pairs)
+        checks = read_catalog_checks(answer, [] if fidelity_incomplete else pairs)
         result = validate_response(answer["A"], {item["id"] for item in concepts},
                                    case["samples"][0]["notes"])
     except (ValueError, KeyError, TypeError, AttributeError) as error:
@@ -200,6 +212,12 @@ def evaluate_run_judge(run_path: Path, run: dict, request_path: Path, ground_tru
         if check["verdict"] != "genuine_conflict" and tuple(check["concept_ids"]) in reported_pairs
     ]
     report["result"] = result
+    if fidelity_incomplete:
+        # Le liste vuote usate durante la validazione non rappresentano esiti osservati.
+        for key in ("reported_real_conflicts", "false_conflict_claim", "unsupported_claims"):
+            report["result"][key] = None
+        report.update(status="partial", reason=report["fidelity"]["reason"])
+        return report, completeness(result, concepts)
     report["catalog_conflict_checks"] = checks
     report["conflict_validation"] = {
         "consistent": not inconsistent_pairs,

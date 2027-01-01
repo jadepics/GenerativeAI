@@ -85,11 +85,21 @@ $runJudgeArgs = @(
 & $python -B -m evaluator @runJudgeArgs --judge --output 'evaluator/results/evaluation-live.json'
 ```
 
-`--judge` invia una sola richiesta a Groq, senza retry, usando
-`aippunti/.env` o il file selezionato con `--judge-env-file`.
-Un report live può essere passato a `--judge-response` per ripetere i controlli
-offline. Le fonti inviate sono lo script di riferimento e il testo estratto
-dai PDF. Figure e scansioni richiedono un canale di valutazione diverso.
+`--judge` usa `aippunti/.env` o il file selezionato con `--judge-env-file`.
+I casi brevi usano una richiesta. Sui casi più lunghi, l'Evaluator divide
+i concetti in gruppi e controlla ciascun gruppo sugli appunti. Se gli appunti
+richiedono più finestre, il Judge considera un concetto coperto quando lo
+riconosce in almeno una finestra. Gli incerti prevalgono sui mancanti. Una
+risposta con ID mancanti, inaspettati o duplicati lascia i punteggi indisponibili.
+
+Il controllo di fedeltà confronta gli appunti con tutte le fonti e verifica
+le coppie di conflitto indicate dal catalogo. Le fonti sono lo script di
+riferimento e il testo estratto dai PDF. Se questo confronto non entra nei
+limiti della richiesta o fallisce, il Judge segnala `partial` e conserva i
+punteggi di copertura validi. I campi di fedeltà sono `null` in quel caso.
+`--judge-max-calls` imposta il limite per una valutazione online (12 di
+default). Il report registra le risposte dei gruppi e può essere passato
+a `--judge-response` per ripetere i controlli offline.
 
 `completeness_simple` divide il numero di ID coperti per il totale.
 `completeness_weighted` divide il peso dei coperti per quello di tutti gli
